@@ -4,3 +4,10 @@ kind: Kustomization
 resources:
   - deployment.yaml
   - service.yaml
+  - networkpolicy.yaml
+# The owner label the require-labels policy asks for, on every resource and on the pods. Selectors stay as they are:
+# a Deployment's selector cannot change after it is created.
+labels:
+  - pairs:
+      owner: platform-team
+    includeTemplates: true

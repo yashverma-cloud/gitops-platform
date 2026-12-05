@@ -20,11 +20,13 @@ spec:
       labels:
         app.kubernetes.io/name: podinfo
     spec:
+      automountServiceAccountToken: false  # podinfo never calls the Kubernetes API
       securityContext:
         runAsNonRoot: true
-        runAsUser: 100  # the image's "app" user
-        runAsGroup: 101
-        fsGroup: 101
+        # A UID no user on the node has, so a process that escaped the container would own nothing there.
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
