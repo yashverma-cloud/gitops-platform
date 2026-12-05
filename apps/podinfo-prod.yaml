@@ -1,0 +1,20 @@
+# prod syncs only when a person asks (make sync-prod, or Sync in the UI). Argo CD still compares it with Git all the
+# time, so drift shows as OutOfSync, but nothing in prod changes on its own. No finalizer on purpose: deleting this
+# Application leaves the prod workload running.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: podinfo-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:yashverma-cloud/gitops-platform.git
+    targetRevision: main
+    path: workloads/podinfo/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

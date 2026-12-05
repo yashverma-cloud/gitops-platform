@@ -1,0 +1,12 @@
+# prod: two replicas, one on each worker, and a disruption budget so a node drain keeps one serving.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: prod
+resources:
+  - ../../base
+  - pdb.yaml
+replicas:
+  - name: podinfo
+    count: 2
+patches:
+  - path: deployment-patch.yaml

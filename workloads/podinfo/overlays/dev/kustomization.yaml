@@ -1,0 +1,11 @@
+# dev: one replica.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dev
+resources:
+  - ../../base
+replicas:
+  - name: podinfo
+    count: 1
+patches:
+  - path: deployment-patch.yaml
