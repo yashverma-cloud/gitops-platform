@@ -1,0 +1,24 @@
+# dev syncs on its own. selfHeal reverts changes made by hand in the cluster; prune deletes what was removed from Git.
+# The finalizer makes deleting this Application also delete the dev workload.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: podinfo-dev
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:yashverma-cloud/gitops-platform.git
+    targetRevision: main
+    path: workloads/podinfo/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

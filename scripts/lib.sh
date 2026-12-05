@@ -1,0 +1,41 @@
+# Shared setup for the scripts in this folder. Sourced, not run.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+# shellcheck source=../versions.env
+source versions.env
+
+export PATH="$ROOT/bin:$PATH"
+export KUBECONFIG="${KUBECONFIG:-$ROOT/.kube/config}"
+CLUSTER="${CLUSTER:-gitops}"
+REVISION="${REVISION:-main}"
+# The repo Argo CD reads. If you fork, change it here and the repoURL in bootstrap/ and apps/.
+REPO="${REPO:-yashverma-cloud/gitops-platform}"
+REPO_URL="git@github.com:${REPO}.git"
+
+log() { printf '\n==> %s\n' "$*"; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; }
+
+# app_state <application>: prints "<sync>/<health>", for example "Synced/Healthy".
+app_state() {
+  kubectl -n argocd get application "$1" -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true
+}
+
+# wait_app <application> <sync>/<health> <timeout seconds>: waits until the application reaches that state.
+wait_app() {
+  local app=$1 want=$2 timeout=$3 start=$SECONDS seen="" now
+  while :; do
+    now=$(app_state "$app")
+    [[ "$now" == "$want" ]] && break
+    if [[ "$now" != "$seen" ]]; then
+      printf '    %-13s %s\n' "$app" "${now:-not created yet}"
+      seen=$now
+    fi
+    (( SECONDS - start < timeout )) || die "$app is '${now}' after ${timeout}s, expected $want"
+    sleep 3
+  done
+  printf '    %-13s %s after %ss\n' "$app" "$want" "$((SECONDS - start))"
+}

@@ -1,0 +1,6 @@
+# podinfo, the same in every environment. The overlays set the namespace, replicas and what differs per environment.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml

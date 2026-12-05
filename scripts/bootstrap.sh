@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Installs Argo CD from the pinned upstream manifest, gives it read-only access to this repo, and applies the root
+# Application. From then on Argo CD creates everything else from Git. Safe to run again.
+source "$(dirname "$0")/lib.sh"
+
+manifest=".cache/argocd-install-${ARGOCD_VERSION}.yaml"
+key=".secrets/argocd-deploy-key"
+[[ -f "$key" ]] || die "no deploy key at $key: run 'make deploy-key' first"
+[[ "$REVISION" =~ ^[A-Za-z0-9._/-]+$ ]] || die "REVISION must be a branch, tag or commit, got '$REVISION'"
+
+log "Argo CD ${ARGOCD_VERSION}: upstream install manifest, checked against its pinned sha256"
+if [[ ! -f "$manifest" ]]; then
+  mkdir -p .cache
+  curl -fsSL --retry 3 -o "$manifest.part" \
+    "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
+  mv "$manifest.part" "$manifest"
+fi
+if ! echo "${ARGOCD_INSTALL_SHA256}  ${manifest}" | sha256sum --check --quiet -; then
+  rm -f "$manifest"
+  die "the downloaded Argo CD manifest does not match ARGOCD_INSTALL_SHA256"
+fi
+kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+# Server-side apply, as upstream documents: the ApplicationSet CRD is too large for a client-side apply.
+kubectl apply -n argocd --server-side --force-conflicts -f "$manifest" >/dev/null
+kubectl -n argocd wait --for=condition=Available deployment --all --timeout=300s >/dev/null
+kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s >/dev/null
+echo "    Argo CD is running"
+
+log "repo access: read-only deploy key for ${REPO}"
+kubectl -n argocd create secret generic repo-gitops-platform \
+  --from-literal=type=git --from-literal=url="$REPO_URL" --from-file=sshPrivateKey="$key" \
+  --dry-run=client -o yaml \
+  | kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml \
+  | kubectl apply -f - >/dev/null
+echo "    repository secret applied (the key itself stays out of Git)"
+
+log "root Application (app of apps), tracking ${REVISION}"
+kubectl apply -f bootstrap/root-app.yaml >/dev/null
+if [[ "$REVISION" == "main" ]]; then
+  patch='{"spec":{"source":{"targetRevision":"main","kustomize":null}}}'
+else
+  # Preview a branch before it is merged: the root app reads apps/ from the branch, and a Kustomize patch points
+  # every child Application at the same branch. `make up` without REVISION switches back to main.
+  patch=$(printf '{"spec":{"source":{"targetRevision":"%s","kustomize":{"patches":[{"target":{"kind":"Application"},"patch":"- op: replace\\n  path: /spec/source/targetRevision\\n  value: %s"}]}}}}' \
+    "$REVISION" "$REVISION")
+fi
+kubectl -n argocd patch application root --type merge -p "$patch" >/dev/null
+
+log "waiting for Argo CD to create the applications from Git and sync dev"
+wait_app root Synced/Healthy 300
+wait_app podinfo-dev Synced/Healthy 300
+printf '    %-13s %s (prod syncs only by hand: make sync-prod)\n' podinfo-prod "$(app_state podinfo-prod)"

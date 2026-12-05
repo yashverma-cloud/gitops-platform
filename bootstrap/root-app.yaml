@@ -1,0 +1,20 @@
+# The root Application of the app of apps. scripts/bootstrap.sh applies it once; from then on Argo CD creates and
+# manages every Application under apps/ from Git, so adding an environment is a pull request, not a kubectl command.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:yashverma-cloud/gitops-platform.git
+    targetRevision: main
+    path: apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
