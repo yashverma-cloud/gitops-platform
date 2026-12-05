@@ -1,0 +1,54 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-requests-limits
+  annotations:
+    policies.kyverno.io/title: Require resource requests and limits
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Requests tell the scheduler how much CPU and memory a container needs; limits stop one container from taking
+      more than its share of the node. Every container and init container must set both, for CPU and for memory.
+spec:
+  # Audit here; the dev and prod overlays set the namespace and the action.
+  validationActions: [Audit]
+  evaluation:
+    background:
+      enabled: true
+  # Pods, and the controllers that create them: a bad Deployment is refused when it is applied, not later when its
+  # ReplicaSet tries to create pods.
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  variables:
+    # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
+    - name: podSpec
+      expression: >-
+        object.spec.?jobTemplate.?spec.?template.?spec.orValue(object.spec.?template.?spec.orValue(object.spec))
+    # Ephemeral containers (kubectl debug) cannot set resources, so they are left out.
+    - name: containers
+      expression: variables.podSpec.containers + variables.podSpec.?initContainers.orValue([])
+    - name: incomplete
+      expression: >-
+        variables.containers.filter(c, !['cpu', 'memory'].all(r,
+        c.?resources.?requests[?r].hasValue() && c.?resources.?limits[?r].hasValue())
+        ).map(c, c.name)
+  validations:
+    - expression: size(variables.incomplete) == 0
+      messageExpression: >-
+        'Set resources.requests and resources.limits for both cpu and memory on container(s) ' +
+        variables.incomplete.join(', ') + ', for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and
+        memory: 128Mi, sized from what the container really uses.'
+      message: Every container needs resources.requests and resources.limits for both cpu and memory.

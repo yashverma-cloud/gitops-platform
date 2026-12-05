@@ -1,0 +1,23 @@
+# prod: the same five policies in Enforce mode. The API server refuses a violating resource and returns the policy's
+# message. If Kyverno is down, changes to prod wait until it is back (failurePolicy Fail).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+nameSuffix: -prod
+patches:
+  - target:
+      group: policies.kyverno.io
+      kind: ValidatingPolicy
+    patch: |-
+      - op: add
+        path: /spec/matchConstraints/namespaceSelector
+        value:
+          matchLabels:
+            kubernetes.io/metadata.name: prod
+      - op: replace
+        path: /spec/validationActions
+        value: [Deny]
+      - op: add
+        path: /spec/failurePolicy
+        value: Fail

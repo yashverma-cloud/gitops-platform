@@ -1,0 +1,60 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    policies.kyverno.io/title: Disallow latest and untagged images
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      An image without a tag, or tagged latest, can change under a running workload: two pods of one Deployment may
+      run different code, and a rollback cannot bring the old image back. Every container must name a version tag or
+      a digest.
+spec:
+  # Audit here; the dev and prod overlays set the namespace and the action.
+  validationActions: [Audit]
+  evaluation:
+    background:
+      enabled: true  # also check what is already running, and record the results in policy reports
+  # Pods, and the controllers that create them: a bad Deployment is refused when it is applied, not later when its
+  # ReplicaSet tries to create pods.
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [pods/ephemeralcontainers]  # kubectl debug
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  variables:
+    # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
+    - name: podSpec
+      expression: >-
+        object.spec.?jobTemplate.?spec.?template.?spec.orValue(object.spec.?template.?spec.orValue(object.spec))
+    - name: containers
+      expression: >-
+        variables.podSpec.containers + variables.podSpec.?initContainers.orValue([]) +
+        variables.podSpec.?ephemeralContainers.orValue([])
+    # A tag is whatever follows the last ':' after the last '/', so a registry port (localhost:5000/app) is not one.
+    - name: unpinned
+      expression: >-
+        variables.containers.filter(c, c.image.endsWith(':latest') ||
+        !(c.image.contains('@') || c.image.substring(c.image.lastIndexOf('/') + 1).contains(':'))
+        ).map(c, c.name + ' (' + c.image + ')')
+  validations:
+    - expression: size(variables.unpinned) == 0
+      messageExpression: >-
+        'Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no
+        tag for: ' + variables.unpinned.join(', ') + '.'
+      message: Every container image needs a version tag or a digest; latest and untagged images are not allowed.

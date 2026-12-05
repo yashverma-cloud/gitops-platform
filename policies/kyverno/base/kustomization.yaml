@@ -1,0 +1,10 @@
+# The five policies in Audit mode, for every namespace. The dev and prod overlays choose the namespace, the action
+# and what happens when Kyverno itself is down.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - disallow-latest-tag.yaml
+  - require-requests-limits.yaml
+  - disallow-privileged-host-path.yaml
+  - require-labels.yaml
+  - require-run-as-non-root.yaml
