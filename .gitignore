@@ -1,0 +1,10 @@
+# Pinned CLI tools, downloads and caches (scripts/tools.sh, scripts/bootstrap.sh)
+/bin/
+/.cache/
+/.venv/
+
+# Cluster access for the local kind cluster
+/.kube/
+
+# Argo CD's read-only deploy key (scripts/deploy-key.sh). Never commit it.
+/.secrets/
