@@ -47,7 +47,7 @@ their own sections.
 - Resource use: about 1.9 GiB of memory for the three nodes with Argo CD and three podinfo pods (`docker stats`:
   control plane 991 MiB, workers 721 MiB and 224 MiB).
 - CI catches bad manifests before review: a Deployment with a string replica count and an unknown field fails
-  kubeconform (exit 1).
+  kubeconform (exit 1). On the first pull request every check passed in 9 s of job time, tool downloads included.
 
 ## Found along the way
 
