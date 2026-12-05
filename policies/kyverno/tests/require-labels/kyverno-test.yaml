@@ -1,0 +1,24 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: require-labels
+policies:
+  - ../../base/require-labels.yaml
+resources:
+  - resources.yaml
+results:
+  - policy: require-labels
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [labelled]
+    result: pass
+  - policy: require-labels
+    isValidatingPolicy: true
+    kind: CronJob
+    resources: [labelled-cronjob]
+    result: pass
+  - policy: require-labels
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [no-owner, owner-on-deployment-only, empty-owner]
+    result: fail

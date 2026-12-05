@@ -1,0 +1,19 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: require-run-as-non-root
+policies:
+  - ../../base/require-run-as-non-root.yaml
+resources:
+  - resources.yaml
+results:
+  - policy: require-run-as-non-root
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [non-root-pod-level, non-root-container-level]
+    result: pass
+  - policy: require-run-as-non-root
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [run-as-non-root-unset, run-as-user-zero, pod-says-root-allowed]
+    result: fail

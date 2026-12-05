@@ -1,0 +1,106 @@
+# Pass: a version tag, a digest, a tag after a registry port.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: version-tag
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: digest-only
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx@sha256:0f3a9b2c1d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-port-with-tag
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: localhost:5000/team/web:2.4.1
+---
+# Fail: latest, no tag, and a registry port that is not a tag.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: latest-tag
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:latest
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: no-tag
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-port-no-tag
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: localhost:5000/team/web
+---
+# Fail: the check covers init containers, and CronJobs through their job template.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: latest-init-container
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: report}
+        spec:
+          restartPolicy: Never
+          initContainers:
+            - name: fetch
+              image: busybox:latest
+          containers:
+            - name: report
+              image: busybox:1.37.0

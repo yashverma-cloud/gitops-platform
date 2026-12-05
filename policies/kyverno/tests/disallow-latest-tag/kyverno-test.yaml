@@ -1,0 +1,24 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: disallow-latest-tag
+policies:
+  - ../../base/disallow-latest-tag.yaml
+resources:
+  - resources.yaml
+results:
+  - policy: disallow-latest-tag
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [version-tag, digest-only, registry-port-with-tag]
+    result: pass
+  - policy: disallow-latest-tag
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [latest-tag, no-tag, registry-port-no-tag]
+    result: fail
+  - policy: disallow-latest-tag
+    isValidatingPolicy: true
+    kind: CronJob
+    resources: [latest-init-container]
+    result: fail

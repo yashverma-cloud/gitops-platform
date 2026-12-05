@@ -1,0 +1,72 @@
+# Pass: requests and limits for cpu and memory.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: requests-and-limits
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+---
+# Fail: requests only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: no-limits
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+---
+# Fail: nothing set.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: no-resources
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+---
+# Fail: the main container is complete, the init container has no limits.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: init-container-without-limits
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      initContainers:
+        - name: migrate
+          image: busybox:1.37.0
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 128Mi}

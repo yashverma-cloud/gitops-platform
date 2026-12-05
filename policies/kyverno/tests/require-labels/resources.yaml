@@ -1,0 +1,79 @@
+# Pass: both labels on the pod template.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: labelled
+  labels: {app.kubernetes.io/name: web, owner: team-web}
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web, owner: team-web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+---
+# Pass: a CronJob carries them on its job's pod template.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: labelled-cronjob
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: report, owner: team-data}
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: report
+              image: busybox:1.37.0
+---
+# Fail: no owner label.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: no-owner
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+---
+# Fail: the owner is on the Deployment, but not on the pods it creates.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: owner-on-deployment-only
+  labels: {app.kubernetes.io/name: web, owner: team-web}
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+---
+# Fail: an empty value does not name anyone.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: empty-owner
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web, owner: ""}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3

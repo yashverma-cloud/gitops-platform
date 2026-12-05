@@ -1,0 +1,88 @@
+# Pass: set once for the whole pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: non-root-pod-level
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: web
+          image: nginx:1.27.3
+---
+# Pass: set on each container.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: non-root-container-level
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      initContainers:
+        - name: migrate
+          image: busybox:1.37.0
+          securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          securityContext: {runAsNonRoot: true}
+---
+# Fail: nothing says the container may not run as root.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: run-as-non-root-unset
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+---
+# Fail: runAsNonRoot is set, but one container asks for UID 0.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: run-as-user-zero
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          securityContext: {runAsUser: 0}
+---
+# Fail: the pod allows root explicitly, even though its container opts out.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pod-says-root-allowed
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      securityContext:
+        runAsNonRoot: false
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          securityContext: {runAsNonRoot: true}
