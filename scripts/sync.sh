@@ -5,12 +5,26 @@
 source "$(dirname "$0")/lib.sh"
 
 app=${1:?usage: scripts/sync.sh <application>}
-kubectl -n argocd get application "$app" >/dev/null || die "no Application named $app"
+field() { kubectl -n argocd get application "$app" -o jsonpath="$1"; }
+field '{.metadata.name}' >/dev/null || die "no Application named $app"
 
-revision=$(kubectl -n argocd get application "$app" -o jsonpath='{.status.sync.revision}')
-[[ -n "$revision" ]] || revision=$(kubectl -n argocd get application "$app" -o jsonpath='{.spec.source.targetRevision}')
+revision=$(field '{.status.sync.revision}')
+[[ -n "$revision" ]] || revision=$(field '{.spec.source.targetRevision}')
+# A sync requested through .operation uses only the options it carries, so pass the app's own (CreateNamespace=true).
+options=$(field '{.spec.syncPolicy.syncOptions}')
 log "syncing $app to ${revision:0:12} ($(app_state "$app") before)"
-# Setting .operation asks the application controller to run a sync; the UI and CLI do the same through the API.
-kubectl -n argocd patch application "$app" --type merge \
-  -p "{\"operation\":{\"initiatedBy\":{\"username\":\"make-sync\"},\"sync\":{\"revision\":\"${revision}\"}}}" >/dev/null
+# Setting .operation asks the application controller to run a sync; the UI and the CLI do the same through the API.
+kubectl -n argocd patch application "$app" --type merge -p \
+  "{\"operation\":{\"initiatedBy\":{\"username\":\"make-sync\"},\"sync\":{\"revision\":\"${revision}\",\"syncOptions\":${options:-[]}}}}" \
+  >/dev/null
+
+# The controller clears .operation when the sync has finished.
+start=$SECONDS
+while [[ -n "$(field '{.operation}')" ]]; do
+  (( SECONDS - start < 300 )) || die "the sync of $app has not finished after 300s"
+  sleep 2
+done
+phase=$(field '{.status.operationState.phase}')
+[[ "$phase" == "Succeeded" ]] || die "sync $phase: $(field '{.status.operationState.message}')"
+echo "    sync Succeeded after $((SECONDS - start))s"
 wait_app "$app" Synced/Healthy 300
