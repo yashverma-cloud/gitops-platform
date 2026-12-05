@@ -11,9 +11,11 @@ concurrency:
   group: ci-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
+# Every job installs its tools with scripts/tools.sh (versions and sha256 from versions.env) and runs the same script
+# as the matching make target, so a green `make lint` and `make policy-check` locally means a green CI.
 jobs:
   validate:
-    name: yamllint, kustomize build, kubeconform
+    name: yamllint, pins, kustomize build, kubeconform
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -24,3 +26,32 @@ jobs:
         run: scripts/tools.sh kustomize kubeconform yamllint
       - name: Lint and validate
         run: scripts/lint.sh
+
+  policy:
+    name: kyverno test, Conftest, Checkov
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned tools from versions.env
+        run: scripts/tools.sh kustomize kyverno conftest checkov
+      - name: Kyverno policies, Conftest rules and Checkov on the rendered manifests
+        run: scripts/policy-check.sh kyverno conftest checkov
+
+  terraform:
+    name: Terraform fmt, validate, tflint, Checkov (never planned)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned tools from versions.env
+        run: scripts/tools.sh terraform tflint checkov
+      # No AWS credentials exist in this workflow: init skips the backend, and nothing is planned or applied.
+      - name: Check terraform/
+        env:
+          GITHUB_TOKEN: ${{ github.token }}  # tflint --init downloads the AWS ruleset from GitHub releases
+        run: scripts/policy-check.sh terraform
