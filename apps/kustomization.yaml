@@ -1,6 +1,8 @@
-# The child Applications the root app creates: one per environment.
+# The child Applications the root app creates: the policy engine and its policies, then one app per environment.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - kyverno.yaml
+  - kyverno-policies.yaml
   - podinfo-dev.yaml
   - podinfo-prod.yaml

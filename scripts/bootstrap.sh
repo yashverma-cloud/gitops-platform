@@ -40,13 +40,17 @@ if [[ "$REVISION" == "main" ]]; then
   patch='{"spec":{"source":{"targetRevision":"main","kustomize":null}}}'
 else
   # Preview a branch before it is merged: the root app reads apps/ from the branch, and a Kustomize patch points
-  # every child Application at the same branch. `make up` without REVISION switches back to main.
-  patch=$(printf '{"spec":{"source":{"targetRevision":"%s","kustomize":{"patches":[{"target":{"kind":"Application"},"patch":"- op: replace\\n  path: /spec/source/targetRevision\\n  value: %s"}]}}}}' \
+  # every child Application that reads this repo (label gitops-platform/source=this-repo) at the same branch. The
+  # kyverno app reads a Helm repository, so its chart version is left alone. `make up` without REVISION switches back
+  # to main.
+  patch=$(printf '{"spec":{"source":{"targetRevision":"%s","kustomize":{"patches":[{"target":{"kind":"Application","labelSelector":"gitops-platform/source=this-repo"},"patch":"- op: replace\\n  path: /spec/source/targetRevision\\n  value: %s"}]}}}}' \
     "$REVISION" "$REVISION")
 fi
 kubectl -n argocd patch application root --type merge -p "$patch" >/dev/null
 
-log "waiting for Argo CD to create the applications from Git and sync dev"
+log "waiting for Argo CD to create the applications from Git: Kyverno, its policies, dev"
 wait_app root Synced/Healthy 300
+wait_app kyverno Synced/Healthy 420
+wait_app kyverno-policies Synced/Healthy 300
 wait_app podinfo-dev Synced/Healthy 300
 printf '    %-13s %s (prod syncs only by hand: make sync-prod)\n' podinfo-prod "$(app_state podinfo-prod)"
