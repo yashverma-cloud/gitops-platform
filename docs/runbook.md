@@ -39,6 +39,8 @@ make status
   385 s with the kind node image already downloaded (162 s before Kyverno); pulling the Argo CD image alone took
   about 95 s. Kyverno was Healthy 145 s after the root app, with all ten policies ready at the same moment. Every new cluster pulls the
   Argo CD, Kyverno and podinfo images again.
+- The root app is the one thing Argo CD does not manage from Git: `make up` applies `bootstrap/root-app.yaml`. After
+  changing that file, run `make up` again.
 - `make sync-prod` syncs prod to the commit Argo CD last compared and waits for Synced and Healthy. By then the prod
   policies are enforcing, so prod is checked from its very first sync.
 - `make status` lists the nodes, every application (sync, health, tracked revision, commit), the ten policies with
