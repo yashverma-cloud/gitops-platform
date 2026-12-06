@@ -37,4 +37,4 @@ results:
     isValidatingPolicy: true
     kind: Rollout
     resources: [workloadref-rollout]
-    result: skip
+    result: pass

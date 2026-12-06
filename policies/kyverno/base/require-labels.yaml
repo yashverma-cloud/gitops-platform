@@ -38,12 +38,12 @@ spec:
         apiVersions: [v1alpha1]
         operations: [CREATE, UPDATE]
         resources: [rollouts]
-  # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: the Deployment it points at
-  # is checked, as a Deployment. Without this, the Rollout would fail to evaluate, and prod would refuse it.
-  matchConditions:
-    - name: rollout-has-own-pod-template
-      expression: "!(object.kind == 'Rollout' && has(object.spec.workloadRef))"
   variables:
+    # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: nothing to check here, the
+    # Deployment it points at is checked as a Deployment. Every validation below tests it first. Not a matchCondition:
+    # Kyverno would give the policy a webhook of its own, and a refusal would then name one failing policy, not all.
+    - name: workloadRef
+      expression: object.kind == 'Rollout' && has(object.spec.workloadRef)
     # The labels the pods get: a Pod's own, a controller's pod template, or a CronJob's job template. A template
     # without metadata has no labels; the controller's own labels do not count, its pods would not carry them.
     - name: podMetadata
@@ -60,7 +60,7 @@ spec:
         object.kind == 'CronJob' ? 'spec.jobTemplate.spec.template.metadata.labels' :
         'spec.template.metadata.labels'
   validations:
-    - expression: size(variables.missing) == 0
+    - expression: variables.workloadRef || size(variables.missing) == 0
       messageExpression: >-
         'Add the label(s) ' + variables.missing.join(', ') + ' with a non-empty value to ' + variables.where +
         ', for example app.kubernetes.io/name: podinfo and owner: platform-team.'

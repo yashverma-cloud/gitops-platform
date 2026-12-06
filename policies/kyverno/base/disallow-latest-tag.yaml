@@ -42,12 +42,12 @@ spec:
         apiVersions: [v1alpha1]
         operations: [CREATE, UPDATE]
         resources: [rollouts]
-  # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: the Deployment it points at
-  # is checked, as a Deployment. Without this, the Rollout would fail to evaluate, and prod would refuse it.
-  matchConditions:
-    - name: rollout-has-own-pod-template
-      expression: "!(object.kind == 'Rollout' && has(object.spec.workloadRef))"
   variables:
+    # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: nothing to check here, the
+    # Deployment it points at is checked as a Deployment. Every validation below tests it first. Not a matchCondition:
+    # Kyverno would give the policy a webhook of its own, and a refusal would then name one failing policy, not all.
+    - name: workloadRef
+      expression: object.kind == 'Rollout' && has(object.spec.workloadRef)
     # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
     - name: podSpec
       expression: >-
@@ -63,7 +63,7 @@ spec:
         !(c.image.contains('@') || c.image.substring(c.image.lastIndexOf('/') + 1).contains(':'))
         ).map(c, c.name + ' (' + c.image + ')')
   validations:
-    - expression: size(variables.unpinned) == 0
+    - expression: variables.workloadRef || size(variables.unpinned) == 0
       messageExpression: >-
         'Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no
         tag for: ' + variables.unpinned.join(', ') + '.'

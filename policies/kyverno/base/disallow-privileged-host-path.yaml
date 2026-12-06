@@ -41,12 +41,12 @@ spec:
         apiVersions: [v1alpha1]
         operations: [CREATE, UPDATE]
         resources: [rollouts]
-  # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: the Deployment it points at
-  # is checked, as a Deployment. Without this, the Rollout would fail to evaluate, and prod would refuse it.
-  matchConditions:
-    - name: rollout-has-own-pod-template
-      expression: "!(object.kind == 'Rollout' && has(object.spec.workloadRef))"
   variables:
+    # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: nothing to check here, the
+    # Deployment it points at is checked as a Deployment. Every validation below tests it first. Not a matchCondition:
+    # Kyverno would give the policy a webhook of its own, and a refusal would then name one failing policy, not all.
+    - name: workloadRef
+      expression: object.kind == 'Rollout' && has(object.spec.workloadRef)
     # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
     - name: podSpec
       expression: >-
@@ -60,12 +60,12 @@ spec:
     - name: hostPathVolumes
       expression: variables.podSpec.?volumes.orValue([]).filter(v, has(v.hostPath)).map(v, v.name)
   validations:
-    - expression: size(variables.privileged) == 0
+    - expression: variables.workloadRef || size(variables.privileged) == 0
       messageExpression: >-
         'Remove securityContext.privileged: true from container(s) ' + variables.privileged.join(', ') + '. If a
         container needs one specific kernel capability, add only that one under securityContext.capabilities.add.'
       message: Privileged containers are not allowed; remove securityContext.privileged.
-    - expression: size(variables.hostPathVolumes) == 0
+    - expression: variables.workloadRef || size(variables.hostPathVolumes) == 0
       messageExpression: >-
         'Replace the hostPath volume(s) ' + variables.hostPathVolumes.join(', ') + ' with an emptyDir, configMap,
         secret or persistentVolumeClaim volume.'

@@ -46,8 +46,8 @@ spec:
           image: ghcr.io/stefanprodan/podinfo:latest
           securityContext: {privileged: true}
 ---
-# Skip, for every policy: a Rollout that points at a Deployment (workloadRef) has no pod template of its own. The
-# Deployment it points at is checked as a Deployment.
+# Passes every policy: a Rollout that points at a Deployment (workloadRef) has no pod template of its own, so there is
+# nothing in it to check. The Deployment it points at is checked as a Deployment.
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:

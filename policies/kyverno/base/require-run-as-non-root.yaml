@@ -42,12 +42,12 @@ spec:
         apiVersions: [v1alpha1]
         operations: [CREATE, UPDATE]
         resources: [rollouts]
-  # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: the Deployment it points at
-  # is checked, as a Deployment. Without this, the Rollout would fail to evaluate, and prod would refuse it.
-  matchConditions:
-    - name: rollout-has-own-pod-template
-      expression: "!(object.kind == 'Rollout' && has(object.spec.workloadRef))"
   variables:
+    # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: nothing to check here, the
+    # Deployment it points at is checked as a Deployment. Every validation below tests it first. Not a matchCondition:
+    # Kyverno would give the policy a webhook of its own, and a refusal would then name one failing policy, not all.
+    - name: workloadRef
+      expression: object.kind == 'Rollout' && has(object.spec.workloadRef)
     # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
     - name: podSpec
       expression: >-
@@ -67,13 +67,13 @@ spec:
         (variables.podSpec.?securityContext.?runAsUser.orValue(1) == 0 ? ['the pod'] : []) +
         variables.containers.filter(c, c.?securityContext.?runAsUser.orValue(1) == 0).map(c, 'container ' + c.name)
   validations:
-    - expression: size(variables.mayRunAsRoot) == 0
+    - expression: variables.workloadRef || size(variables.mayRunAsRoot) == 0
       messageExpression: >-
         'Set securityContext.runAsNonRoot: true for ' + variables.mayRunAsRoot.join(', ') + ' (set once in the
         pod securityContext, it covers every container), and run the image as a non-root user: USER in the
         Dockerfile, or securityContext.runAsUser above 0.'
       message: Every container needs securityContext.runAsNonRoot set to true, on the container or on the pod.
-    - expression: size(variables.uidZero) == 0
+    - expression: variables.workloadRef || size(variables.uidZero) == 0
       messageExpression: >-
         'runAsUser 0 is root. Set a non-zero UID, or remove runAsUser to use the image user, for ' +
         variables.uidZero.join(', ') + '.'
