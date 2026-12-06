@@ -20,3 +20,5 @@ spec:
           env:
             - name: PODINFO_UI_MESSAGE
               value: prod
+            - name: PODINFO_UI_PATH
+              value: /srv/ui
