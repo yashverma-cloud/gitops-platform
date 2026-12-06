@@ -27,7 +27,8 @@ visibility is the owner's decision, made once every box below is ticked.
   be public, for example a GitHub noreply address.
 - [ ] No local paths and no editor or local-notes files: `git ls-files` lists only project files, and a search of
   the files and the history for home-folder paths and drive letters finds nothing.
-- [ ] The recorded demos (`docs/*-demo.md`) hold only data from the local kind cluster: pod names, hashes, times.
+- [ ] The recorded demos (`docs/*-demo.md`) hold only data from the local kind cluster: pod names, hashes, times,
+  and pod addresses from kind's private pod network (10.244.0.0/16).
 
 ## How readers run it
 
