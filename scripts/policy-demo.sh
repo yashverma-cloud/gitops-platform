@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Policy demo: a Deployment with three deliberate mistakes (the image tag latest, no resource limits, a privileged
-# container) meets the policy layers: Kyverno in the cluster, and Conftest and Checkov before review. Then the fixed
-# version passes all of them. Prints as it runs and records the run in docs/policy-demo.md.
+# container) meets the policy layers: Kyverno in the cluster, and the Conftest and Checkov checks that CI runs on
+# every pull request. Then the fixed version passes all of them. Prints as it runs and records the run in
+# docs/policy-demo.md.
 # Nothing is left in the cluster: the bad Deployment is refused, and the others are server-side dry runs that go
 # through admission but are not stored, so dev and prod keep exactly what Git declares.
 source "$(dirname "$0")/lib.sh"
@@ -49,14 +50,15 @@ run accepted "sed 's/namespace: prod/namespace: dev/' $bad | kubectl apply --dry
 note "The fixed Deployment passes every policy in prod (a dry run: prod only runs what Git declares)."
 run accepted "kubectl apply --dry-run=server -f $fixed" "created (server dry run)"
 
-heading "Conftest, before review"
-note "The same five rules in Rego, run in CI on the rendered manifests of every pull request."
+heading "Conftest"
+note "The same five rules in Rego. CI runs them on the rendered manifests of every pull request; here they run on" \
+  "the demo files."
 run refused "conftest test --policy policies/conftest --namespace workloads --no-color $bad" "3 failures"
 run accepted "conftest test --policy policies/conftest --namespace workloads --no-color $fixed" "0 failures"
 
-heading "Checkov, before review"
-note "Checkov's own Kubernetes checks, also run in CI. They overlap with the policies and add their own (a digest," \
-  "privilege escalation)."
+heading "Checkov"
+note "Checkov's own Kubernetes checks, which CI also runs on every pull request. They overlap with the policies and" \
+  "add their own (a digest, privilege escalation)."
 run refused "checkov --framework kubernetes -f $bad -f $netpol --compact --quiet --skip-download" "FAILED for resource"
 run accepted "checkov --framework kubernetes -f $fixed -f $netpol --compact --quiet --skip-download" "Failed checks: 0"
 
@@ -66,8 +68,8 @@ run accepted "checkov --framework kubernetes -f $fixed -f $netpol --compact --qu
     "$(date -u '+%Y-%m-%d %H:%M UTC')" "$KUBERNETES_VERSION" "$ARGOCD_VERSION" "$KYVERNO_VERSION"
   printf 'Conftest %s, Checkov %s.\n\n' "$CONFTEST_VERSION" "$CHECKOV_VERSION"
   printf '%s\n' "A Deployment with three mistakes (the image tag latest, no resource limits, a privileged container) is" \
-    "stopped three times: Kyverno refuses it in prod, and Conftest and Checkov fail it before anyone reviews the pull" \
-    "request. The same Deployment with the mistakes fixed passes all three. The demo leaves nothing behind: the bad" \
+    "stopped three times: Kyverno refuses it in prod, and the Conftest and Checkov checks that CI runs on every pull" \
+    "request fail it. The same Deployment with the mistakes fixed passes all three. The demo leaves nothing behind: the bad" \
     "Deployment is refused, and the other cluster steps are server-side dry runs."
   cat "$md"
 } > "$out"
