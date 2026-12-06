@@ -1,5 +1,5 @@
 # The child Applications the root app creates: the platform (the policy engine, its policies and the canary
-# controller), then one app per environment.
+# controller), then two apps per environment.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -8,3 +8,5 @@ resources:
   - argo-rollouts.yaml
   - podinfo-dev.yaml
   - podinfo-prod.yaml
+  - whoami-dev.yaml
+  - whoami-prod.yaml

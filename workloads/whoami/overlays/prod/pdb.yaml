@@ -1,0 +1,10 @@
+# A node drain or an upgrade keeps one whoami pod serving.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: whoami
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: whoami
