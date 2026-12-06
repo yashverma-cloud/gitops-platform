@@ -14,7 +14,19 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
+  # Argo CD adds finalizers of its own to a child app whose chart has delete hooks (Kyverno's has), so that the hooks
+  # run before the app is deleted. They are not in Git, and must not be: without this rule root would report the
+  # kyverno app OutOfSync and strip them on every sync. This is the Argo CD maintainers' workaround from
+  # argoproj/argo-cd#27533; it ignores those finalizers only, not resources-finalizer.
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      jqPathExpressions:
+        - '.metadata.finalizers[]? | select(startswith("pre-delete-finalizer.argocd.argoproj.io"))'
+        - '.metadata.finalizers[]? | select(startswith("post-delete-finalizer.argocd.argoproj.io"))'
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      - RespectIgnoreDifferences=true  # syncs keep those finalizers instead of removing them
