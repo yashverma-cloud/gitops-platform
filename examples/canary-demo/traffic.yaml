@@ -1,6 +1,7 @@
 # The canary demo's stand-in for users: it loads prod's podinfo page through the podinfo Service, the way users reach
-# it, twice a second, and prints the time and the HTTP status of each answer. scripts/canary-demo.sh creates it in dev
-# (prod runs only what Git declares) and deletes it at the end. It meets every policy, like any pod.
+# it, one request after another, half a second apart, and prints the time and the HTTP status of each answer.
+# scripts/canary-demo.sh creates it in dev (prod runs only what Git declares) and deletes it at the end. It meets every
+# policy, like any pod.
 apiVersion: v1
 kind: Pod
 metadata:
