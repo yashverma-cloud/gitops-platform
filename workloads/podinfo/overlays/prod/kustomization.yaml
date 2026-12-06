@@ -1,12 +1,22 @@
-# prod: two replicas, one on each worker, and a disruption budget so a node drain keeps one serving.
+# prod: podinfo as an Argo Rollouts canary. Five replicas spread over the two workers, a disruption budget, and every
+# release goes 20 percent, analysis, 50 percent, analysis, 100 percent. A release that fails the analysis is aborted
+# on its own: the canary goes back to zero and the stable version keeps serving.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: prod
 resources:
   - ../../base
+  - namespace.yaml
   - pdb.yaml
-replicas:
-  - name: podinfo
-    count: 2
+  - canary-services.yaml
+  - analysis-template.yaml
 patches:
   - path: deployment-patch.yaml
+  # After the patch above: the base Deployment becomes a Rollout with the same pod template.
+  - path: rollout.yaml
+    target:
+      group: apps
+      kind: Deployment
+      name: podinfo
+    options:
+      allowKindChange: true

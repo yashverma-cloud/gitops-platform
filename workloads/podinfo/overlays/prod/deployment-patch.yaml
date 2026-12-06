@@ -5,7 +5,8 @@ metadata:
 spec:
   template:
     spec:
-      # One replica per worker. nodeTaintsPolicy Honor leaves the tainted control plane out of the count.
+      # Spread evenly over the two workers (3 and 2), so losing one keeps the other serving. nodeTaintsPolicy Honor
+      # leaves the tainted control plane out of the count.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname

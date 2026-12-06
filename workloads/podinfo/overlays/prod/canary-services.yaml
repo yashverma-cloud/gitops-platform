@@ -1,0 +1,30 @@
+# The canary and the stable Service. During a release Argo Rollouts adds the pod template hash of the new or the old
+# ReplicaSet to each selector, so podinfo-canary reaches only the new version (what the analysis checks) and
+# podinfo-stable only the old one. Users keep using the podinfo Service, which reaches every pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: podinfo-canary
+  labels:
+    app.kubernetes.io/name: podinfo
+spec:
+  selector:
+    app.kubernetes.io/name: podinfo
+  ports:
+    - name: http
+      port: 9898
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: podinfo-stable
+  labels:
+    app.kubernetes.io/name: podinfo
+spec:
+  selector:
+    app.kubernetes.io/name: podinfo
+  ports:
+    - name: http
+      port: 9898
+      targetPort: http

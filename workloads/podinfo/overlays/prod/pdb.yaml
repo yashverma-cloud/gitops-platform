@@ -1,9 +1,10 @@
+# A node drain or an upgrade evicts one podinfo pod at a time, canary and stable alike, so four keep serving.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: podinfo
 spec:
-  minAvailable: 1
+  maxUnavailable: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: podinfo

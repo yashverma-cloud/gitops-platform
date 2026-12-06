@@ -1,0 +1,7 @@
+# The env label picks the policy set that applies here (policies/kyverno): prod's, which refuses what breaks a rule.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: prod
+  labels:
+    gitops-platform/env: prod
