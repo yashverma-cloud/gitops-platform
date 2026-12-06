@@ -13,6 +13,9 @@ REVISION="${REVISION:-main}"
 # The repo Argo CD reads. If you fork, change it here and the repoURL in bootstrap/ and apps/.
 REPO="${REPO:-yashverma-cloud/gitops-platform}"
 REPO_URL="git@github.com:${REPO}.git"
+# The workload Applications per environment (apps/): dev syncs on its own, prod only through make sync-prod.
+DEV_APPS="podinfo-dev whoami-dev"
+PROD_APPS="podinfo-prod whoami-prod"
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -31,11 +34,11 @@ wait_app() {
     now=$(app_state "$app")
     [[ "$now" == "$want" ]] && break
     if [[ "$now" != "$seen" ]]; then
-      printf '    %-13s %s\n' "$app" "${now:-not created yet}"
+      printf '    %-16s %s\n' "$app" "${now:-not created yet}"
       seen=$now
     fi
     (( SECONDS - start < timeout )) || die "$app is '${now}' after ${timeout}s, expected $want"
     sleep 3
   done
-  printf '    %-13s %s after %ss\n' "$app" "$want" "$((SECONDS - start))"
+  printf '    %-16s %s after %ss\n' "$app" "$want" "$((SECONDS - start))"
 }

@@ -48,9 +48,14 @@ else
 fi
 kubectl -n argocd patch application root --type merge -p "$patch" >/dev/null
 
-log "waiting for Argo CD to create the applications from Git: Kyverno, its policies, dev"
+log "waiting for Argo CD to create the applications from Git: Kyverno, its policies, Argo Rollouts, dev"
 wait_app root Synced/Healthy 300
 wait_app kyverno Synced/Healthy 420
+wait_app argo-rollouts Synced/Healthy 300
 wait_app kyverno-policies Synced/Healthy 300
-wait_app podinfo-dev Synced/Healthy 300
-printf '    %-13s %s (prod syncs only by hand: make sync-prod)\n' podinfo-prod "$(app_state podinfo-prod)"
+for app in $DEV_APPS; do
+  wait_app "$app" Synced/Healthy 300
+done
+for app in $PROD_APPS; do
+  printf '    %-16s %s (prod syncs only by hand: make sync-prod)\n' "$app" "$(app_state "$app")"
+done
