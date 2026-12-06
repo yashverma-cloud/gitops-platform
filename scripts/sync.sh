@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Syncs Argo CD Applications by hand, as the Sync button in the UI does, one after the other, and waits until each is
 # Synced and Healthy. Each syncs the commit Argo CD last compared, so what you saw as OutOfSync is what gets applied.
-# Usage: scripts/sync.sh <application>...
+# Usage: scripts/sync.sh [application...]   (default: the prod apps, $PROD_APPS in lib.sh)
 source "$(dirname "$0")/lib.sh"
 
-(( $# )) || die "usage: scripts/sync.sh <application>..."
+# shellcheck disable=SC2086  # one word per application
+(( $# )) || set -- $PROD_APPS
 
 # aborted <application>: if Argo Rollouts has aborted a release of one of the application's Rollouts, says so and
 # what to do. A Rollout whose new spec the controller has not seen yet does not count: syncing a fix clears the abort.

@@ -30,7 +30,7 @@ status: ## Show the nodes, the Argo CD applications, the policies and each envir
 	@scripts/status.sh
 
 sync-prod: ## Sync prod (podinfo and whoami) by hand; prod never syncs on its own
-	@scripts/sync.sh podinfo-prod whoami-prod
+	@scripts/sync.sh
 
 drift-demo: ## Scale dev by hand, watch Argo CD revert it, record docs/drift-demo.md
 	@scripts/drift-demo.sh
