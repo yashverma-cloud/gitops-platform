@@ -38,6 +38,13 @@ spec:
         # Background scans and policy reports: how dev's Audit mode records what it lets through.
         reportsController:
           replicas: 1
+          rbac:
+            clusterRole:
+              # Three policies also check kubectl debug containers (pods/ephemeralcontainers). Without read access
+              # to that subresource Kyverno marks them not ready for reporting, and Argo CD shows them Degraded.
+              extraResources:
+                - apiGroups: [""]
+                  resources: [pods/ephemeralcontainers]
         # Not needed for validating policies (they serve generate, mutate-existing and cleanup policies); leaving
         # them out saves memory on a 4 GB laptop.
         backgroundController:
