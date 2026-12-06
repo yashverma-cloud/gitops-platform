@@ -25,15 +25,20 @@ render() {
 }
 
 check_kyverno() {
-  local out not_evaluated summary policies
+  local out not_evaluated evaluated total summary policies
   log "kyverno test: every policy against passing and failing resources"
   out=$(kyverno test policies/kyverno/tests --require-tests --detailed-results --remove-color 2>&1) \
     || { echo "$out"; die "kyverno test failed"; }
   # kyverno test reports a resource the policy never evaluated (REASON Excluded or Skip) as a pass. That would hide a
-  # policy that stopped matching what it is meant to check, so every result must have REASON Ok.
+  # policy that stopped matching what it is meant to check, so every result must have REASON Ok, and the number of
+  # such rows must equal the number of tests, so that a change in the table layout cannot make this pass silently.
   not_evaluated=$(awk -F'│' 'NF > 8 && $2 ~ /[0-9]/ && $7 !~ /^ *Ok *$/' <<< "$out")
   [[ -z "$not_evaluated" ]] || { echo "$not_evaluated"; die "kyverno test: results above were not evaluated"; }
-  echo "    $(grep -E '^Test Summary' <<< "$out")"
+  evaluated=$(awk -F'│' 'NF > 8 && $2 ~ /[0-9]/ && $7 ~ /^ *Ok *$/' <<< "$out" | wc -l)
+  total=$(sed -nE 's/^Test Summary: ([0-9]+) tests passed and 0 tests failed.*/\1/p' <<< "$out")
+  [[ -n "$total" && "$evaluated" -eq "$total" ]] \
+    || { echo "$out"; die "kyverno test: $evaluated results with REASON Ok, expected ${total:-one per test}"; }
+  echo "    $total tests passed, every one evaluated"
 
   render
   log "kyverno apply: the deployed policy sets against the deployed dev and prod workloads"
