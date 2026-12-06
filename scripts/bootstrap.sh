@@ -38,7 +38,6 @@ kubectl -n argocd create secret generic repo-gitops-platform \
 echo "    repository secret applied (the key itself stays out of Git)"
 
 log "root Application (app of apps), tracking ${REVISION}"
-kubectl apply -f bootstrap/root-app.yaml >/dev/null
 if [[ "$REVISION" == "main" ]]; then
   patch='{"spec":{"source":{"targetRevision":"main","kustomize":null}}}'
 else
@@ -49,6 +48,10 @@ else
   patch=$(printf '{"spec":{"source":{"targetRevision":"%s","kustomize":{"patches":[{"target":{"kind":"Application","labelSelector":"gitops-platform/source=this-repo"},"patch":"- op: replace\\n  path: /spec/source/targetRevision\\n  value: %s"}]}}}}' \
     "$REVISION" "$REVISION")
 fi
+# Created with the revision already set, so that even its first sync reads apps/ from that revision (created from
+# the file as it is, it first synced main's apps, before the patch). The same patch on the live app then removes a
+# branch preview's Kustomize patch when switching back to main, which kubectl apply alone would keep.
+kubectl patch --local -f bootstrap/root-app.yaml --type merge -p "$patch" -o yaml | kubectl apply -f - >/dev/null
 kubectl -n argocd patch application root --type merge -p "$patch" >/dev/null
 
 log "waiting for Argo CD to create the apps from Git, a wave at a time: Kyverno and Argo Rollouts, the policies, dev"
