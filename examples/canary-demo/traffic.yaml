@@ -1,0 +1,46 @@
+# The canary demo's stand-in for users: it loads prod's podinfo page through the podinfo Service, the way users reach
+# it, twice a second, and prints the time and the HTTP status of each answer. scripts/canary-demo.sh creates it in dev
+# (prod runs only what Git declares) and deletes it at the end. It meets every policy, like any pod.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: canary-demo-traffic
+  namespace: dev
+  labels:
+    app.kubernetes.io/name: canary-demo-traffic
+    owner: platform-team
+spec:
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: traffic
+      # podinfo's image, already on the nodes: it has curl.
+      image: ghcr.io/stefanprodan/podinfo:6.17.0@sha256:fa2f27c1a8561097e5144bfc0853eba6054d743b68b03de4cad4675616ddefb0
+      command:
+        - sh
+        - -c
+        - >-
+          while true; do
+          echo "$(date +%s) $(curl -s -o /dev/null -m 2 -w '%{http_code}' -A 'Mozilla/5.0 (canary demo)'
+          http://podinfo.prod.svc.cluster.local:9898/)";
+          sleep 0.5;
+          done
+      resources:
+        requests:
+          cpu: 20m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL

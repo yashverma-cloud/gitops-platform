@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+# Canary demo: three releases of prod's podinfo go through the Argo Rollouts canary (20 percent, analysis, 50 percent,
+# analysis, 100 percent) while a client loads the page twice a second, as users would:
+#   1. a good release (a new page message): the analysis passes twice and it is promoted, with no one approving it;
+#   2. a bad release (the page pointed at a folder the image does not have): its pod passes its probes and is Ready,
+#      but the page answers 500. The analysis fails, Argo Rollouts aborts the release on its own, and release 1 keeps
+#      every pod;
+#   3. prod synced back to what Git declares (make sync-prod), which is one more canary release.
+# Releases 1 and 2 change the live Rollout directly, which is what Argo CD does when it syncs a merged commit to prod:
+# the demo then needs no commit. prod shows OutOfSync until step 3. The way to undo a bad release that came from Git
+# is a git revert (docs/runbook.md). Prints as it runs and records the run in docs/canary-demo.md.
+source "$(dirname "$0")/lib.sh"
+
+ns=prod rollout=podinfo out=docs/canary-demo.md traffic=examples/canary-demo/traffic.yaml client=canary-demo-traffic
+# The rollout's steps, by index, as workloads/podinfo/overlays/prod/rollout.yaml declares them.
+step_names=("set weight 20%" "analysis at 20%" "set weight 50%" "analysis at 50%" "promoted (100%)")
+timeout=300
+
+ro() { kubectl -n "$ns" get rollout "$rollout" -o jsonpath="$1"; }
+
+cluster_exists || die "no kind cluster named '$CLUSTER' (run make up)"
+[[ "$(app_state podinfo-prod)" == "Synced/Healthy" ]] \
+  || die "podinfo-prod is '$(app_state podinfo-prod)', expected Synced/Healthy (run make sync-prod)"
+[[ "$(ro '{.status.phase}')" == "Healthy" ]] || die "the podinfo Rollout is '$(ro '{.status.phase}')', expected Healthy"
+replicas=$(ro '{.spec.replicas}')
+
+md=$(mktemp)
+trap 'rm -f "$md"; kubectl delete -f "$traffic" --ignore-not-found --wait=false >/dev/null 2>&1 || true' EXIT
+heading() { log "$1"; printf '\n## %s\n\n' "$1" >> "$md"; }
+note() { printf '%s\n\n' "$*" >> "$md"; }
+# shown <command line>: runs it, prints it with its output, and records both.
+shown() {
+  local output
+  output=$(bash -o pipefail -c "$1" 2>&1) || die "failed: $1"$'\n'"$output"
+  printf '    $ %s\n%s\n\n' "$1" "$(sed 's/^/    /' <<< "$output")"
+  printf '```text\n$ %s\n%s\n```\n\n' "$1" "$output" >> "$md"
+}
+
+# runs: the names of the analysis runs of the release in progress, oldest first. A version shipped again (the demo
+# run twice) keeps its hash, and its old runs, but gets a new revision, which is in each run's name:
+# <rollout>-<hash>-<revision>-<step>.
+runs() {
+  local hash revision
+  IFS='|' read -r hash revision <<< "$(ro '{.status.currentPodHash}|{.metadata.annotations.rollout\.argoproj\.io/revision}')"
+  kubectl -n "$ns" get analysisruns -l "rollouts-pod-template-hash=$hash" --sort-by=.metadata.creationTimestamp -o name \
+    | grep "/$rollout-$hash-$revision-" || true
+}
+
+# state: what the release is doing, on one line: the step, the pods of the new version, and its latest analysis run.
+state() {
+  local step updated available run ar=""
+  IFS='|' read -r step updated available <<< \
+    "$(ro '{.status.currentStepIndex}|{.status.updatedReplicas}|{.status.availableReplicas}')"
+  run=$(runs | tail -1)
+  # | between the fields: the API leaves out a count while it is 0.
+  [[ -z "$run" ]] || ar=$(kubectl -n "$ns" get "$run" \
+    -o jsonpath='{.status.phase}|{.status.metricResults[0].successful}|{.status.metricResults[0].error}' \
+    | awk -F'|' '{ printf "%s, %d ok, %d errors", ($1 == "" ? "Pending" : $1), $2, $3 }')
+  if [[ "$(ro '{.status.abort}')" == "true" ]]; then
+    step="aborted"
+  else
+    step=${step_names[${step:-0}]:-step $step}
+  fi
+  printf '%-17s new version: %s of %s pods; available: %s   %s' "$step" "${updated:-0}" "$replicas" "${available:-0}" \
+    "${ar:+analysis $ar}"
+}
+
+# canary_up: during the bad release, once the new version has a Ready pod: records what Kubernetes sees, and what a
+# user gets from that pod. Returns at once while no pod of the new version is Ready yet.
+canary_up() {
+  local hash
+  hash=$(ro '{.status.currentPodHash}')
+  [[ "$(kubectl -n "$ns" get pods -l "rollouts-pod-template-hash=$hash" \
+    -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}')" == *True* ]] || return 0
+  canary_seen=yes
+  {
+    printf '```\n\nThe new version'"'"'s pod, while the analysis runs (the table goes on below):\n\n'
+    printf '```text\n$ kubectl -n prod get pods -l rollouts-pod-template-hash=%s\n%s\n' "$hash" \
+      "$(kubectl -n "$ns" get pods -l "rollouts-pod-template-hash=$hash" 2>&1)"
+    printf '$ curl -s -o /dev/null -w "%%{http_code}" http://podinfo-canary.prod.svc.cluster.local:9898/readyz\n%s\n' \
+      "$(kubectl -n dev exec "$client" -- curl -s -o /dev/null -w '%{http_code}' http://podinfo-canary.prod.svc.cluster.local:9898/readyz)"
+    printf '$ curl -s -o /dev/null -w "%%{http_code}" -A Mozilla/5.0 http://podinfo-canary.prod.svc.cluster.local:9898/\n%s\n```\n\n```text\nseconds  state\n' \
+      "$(kubectl -n dev exec "$client" -- curl -s -o /dev/null -w '%{http_code}' -A Mozilla/5.0 http://podinfo-canary.prod.svc.cluster.local:9898/)"
+  } >> "$md"
+  echo "    (the new version's pod is Ready, its /readyz answers 200 and its page 500: recorded)"
+}
+
+# watch <promoted|aborted> <hash before the change>: prints and records each change of state until the release ends
+# as expected, and stops the demo if it ends the other way.
+watch() {
+  local want=$1 before=$2 line last="" hash phase abort updated stable
+  start=$SECONDS
+  printf '```text\nseconds  state\n' >> "$md"
+  while :; do
+    IFS='|' read -r hash phase abort updated stable <<< \
+      "$(ro '{.status.currentPodHash}|{.status.phase}|{.status.abort}|{.status.updatedReplicas}|{.status.stableRS}')"
+    # The controller needs a moment to see the change: until then the status still describes the old version.
+    if [[ -n "$hash" && "$hash" != "$before" ]]; then
+      line=$(state)
+      if [[ "$line" != "$last" ]]; then
+        printf '%7s  %s\n' "$((SECONDS - start))" "$line" | tee -a "$md"
+        last=$line
+      fi
+      if [[ "$want" == aborted && -z "${canary_seen:-}" && "${updated:-0}" -ge 1 ]]; then canary_up; fi
+      if [[ "$abort" == "true" && "${updated:-0}" == 0 ]]; then
+        [[ "$want" == aborted ]] || die "the release was aborted: $(ro '{.status.message}')"
+        break
+      fi
+      if [[ "$phase" == "Healthy" && "$stable" == "$hash" ]]; then
+        [[ "$want" == promoted ]] || die "the release was promoted, expected an abort"
+        break
+      fi
+    fi
+    (( SECONDS - start < timeout )) || die "no outcome after ${timeout}s: $(state)"
+    sleep 1
+  done
+  elapsed=$((SECONDS - start))
+  printf '```\n\n' >> "$md"
+}
+
+# traffic <from> <to>: what the client got between two times (epoch seconds, both included).
+traffic() {
+  kubectl -n dev logs "$client" | awk -v from="$1" -v to="$2" '$1 >= from && $1 <= to {
+      n++; if ($2 != "200") { bad++; codes[$2]++ } }
+    END { printf "%d requests, %d not 200", n, bad
+          for (c in codes) printf " (HTTP %s: %d)", c, codes[c] }'
+}
+
+# answered: the pod behind each successful analysis request of the release in progress: podinfo puts the pod's name
+# in the page title.
+answered() {
+  local run
+  for run in $(runs); do
+    kubectl -n "$ns" get "$run" -o jsonpath='{range .status.metricResults[0].measurements[*]}{.value}{"\n"}{end}'
+  done | grep -o '<title>[^<]*' | cut -c8-
+}
+
+# set_env <JSON list of env vars>: changes the live Rollout's podinfo container env, as a synced commit would.
+set_env() {
+  kubectl -n "$ns" patch rollout "$rollout" --type json \
+    -p "[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/env\",\"value\":$1}]" >/dev/null
+}
+
+log "starting the client that loads prod's page twice a second ($traffic)"
+kubectl delete -f "$traffic" --ignore-not-found --wait=true >/dev/null
+kubectl apply -f "$traffic" >/dev/null
+kubectl -n dev wait --for=condition=Ready "pod/$client" --timeout=120s >/dev/null
+sleep 3
+[[ "$(traffic 0 "$(date +%s)")" == *" 0 not 200" ]] || die "the client sees errors before any release: $(traffic 0 "$(date +%s)")"
+release0=$(ro '{.status.stableRS}')
+
+heading "Release 1: a good release, promoted on its own"
+note "The change: the page message, from \`prod\` to \`prod, release 1\`. Nothing else, and no one approves a step."
+t0=$(date +%s)
+set_env '[{"name":"PODINFO_UI_MESSAGE","value":"prod, release 1"}]'
+watch promoted "$release0"
+release1=$(ro '{.status.stableRS}')
+promoted_in=$elapsed traffic1=$(traffic "$t0" "$(date +%s)")
+note "Promoted ${promoted_in} s after the change, with two analysis runs passed. What the client got meanwhile:" \
+  "${traffic1}."
+shown "kubectl -n dev exec $client -- curl -s http://podinfo-stable.prod.svc.cluster.local:9898/api/info | grep -E '\"(message|version)\"'"
+# The analysis must have checked the new version's pods and no others: that is what makes its verdict mean anything.
+pods=$(answered)
+[[ "$(grep -c "^podinfo-$release1-" <<< "$pods")" -ge 12 ]] && ! grep -qv "^podinfo-$release1-" <<< "$pods" \
+  || die "the analysis did not check release 1's pods only:"$'\n'"$pods"
+note "Every analysis request reached a pod of release 1 (\`$release1\`) through the canary Service. Requests per pod," \
+  "from the page title, where podinfo puts the pod's name:"
+printf '```text\n%s\n```\n\n' "$(sort <<< "$pods" | uniq -c)" >> "$md"
+printf '    analysis requests per pod:\n%s\n' "$(sort <<< "$pods" | uniq -c | sed 's/^/    /')"
+
+heading "Release 2: a bad release, aborted on its own"
+note "The change: the page message again, and \`PODINFO_UI_PATH=/srv/ui\`, a folder this image does not have" \
+  "(podinfo keeps its page in ./ui). The pods start, \`/healthz\` and \`/readyz\` answer 200, so Kubernetes marks" \
+  "them Ready. The page answers 500."
+t1=$(date +%s)
+set_env '[{"name":"PODINFO_UI_MESSAGE","value":"prod, release 2"},{"name":"PODINFO_UI_PATH","value":"/srv/ui"}]'
+watch aborted "$release1"
+aborted_in=$elapsed traffic2=$(traffic "$t1" "$(date +%s)")
+[[ "$(ro '{.status.stableRS}')" == "$release1" ]] || die "after the abort, the stable version is not release 1"
+note "Aborted ${aborted_in} s after the change. What the client got meanwhile: ${traffic2}." \
+  "Release 1 kept serving throughout; only the one pod of release 2 answered 500, while it existed."
+shown "kubectl -n prod get rollout podinfo -o jsonpath='{.status.message}'"
+shown "kubectl -n prod get $(runs | tr '\n' ' ')-o custom-columns='RUN:.metadata.name,PHASE:.status.phase,MEASUREMENTS:.status.metricResults[0].measurements[*].phase'"
+shown "kubectl -n prod get $(runs | tail -1) -o jsonpath='{.status.message}'"
+shown "kubectl -n prod get pods -L rollouts-pod-template-hash"
+shown "kubectl -n argocd get application podinfo-prod -o jsonpath='{.status.sync.status}/{.status.health.status}'"
+note "Argo CD shows prod Degraded: the Rollout still asks for release 2, which it refused to roll out. When the bad" \
+  "release came from Git, the fix is a \`git revert\` of that commit and a sync (see the runbook); here the" \
+  "change was made directly, so syncing prod to Git is enough."
+
+heading "Back to Git: make sync-prod"
+note "Git still declares the original page message. Syncing prod applies it: a third release, through the same steps."
+t2=$(date +%s)
+scripts/sync.sh podinfo-prod > /dev/null 2>&1 &
+sync_pid=$!
+watch promoted "$(ro '{.status.currentPodHash}')"
+wait "$sync_pid" || die "make sync-prod failed"
+traffic3=$(traffic "$t2" "$(date +%s)")
+note "Promoted ${elapsed} s after the sync started. What the client got meanwhile: ${traffic3}."
+shown "kubectl -n argocd get application podinfo-prod -o jsonpath='{.status.sync.status}/{.status.health.status}'"
+
+{
+  printf '# Canary demo\n\n'
+  printf 'Recorded by `make canary-demo` (scripts/canary-demo.sh) on %s: kind, Kubernetes %s, Argo CD %s,\n' \
+    "$(date -u '+%Y-%m-%d %H:%M UTC')" "$KUBERNETES_VERSION" "$ARGOCD_VERSION"
+  printf 'Argo Rollouts %s, podinfo 6.17.0.\n\n' "$ARGO_ROLLOUTS_VERSION"
+  printf '%s\n' "prod runs podinfo as an Argo Rollouts canary: $replicas pods, and each release goes 20 percent, analysis," \
+    "50 percent, analysis, 100 percent. The analysis (workloads/podinfo/overlays/prod/analysis-template.yaml) loads the" \
+    "page from the new version's pods six times, five seconds apart, on a new connection each time; three errors in a" \
+    "row abort the release. A client loaded the page through the podinfo Service twice a second for the whole demo," \
+    "as users would." \
+    "" \
+    "| Release | Outcome, with no one approving a step | Time from the change | What the client got |" \
+    "|---|---|---|---|" \
+    "| 1: new page message | promoted | ${promoted_in} s | ${traffic1} |" \
+    "| 2: page folder missing | aborted; release 1 kept serving | ${aborted_in} s | ${traffic2} |" \
+    "| back to Git (make sync-prod) | promoted | ${elapsed} s | ${traffic3} |"
+  cat "$md"
+} > "$out"
+log "recorded in $out"
