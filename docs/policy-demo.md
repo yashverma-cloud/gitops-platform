@@ -1,6 +1,6 @@
 # Policy demo
 
-Recorded by `make policy-demo` (scripts/policy-demo.sh) on 2026-12-06 14:30 UTC: kind, Kubernetes 1.37.0, Argo CD v3.6.4, Kyverno v1.20.0,
+Recorded by `make policy-demo` (scripts/policy-demo.sh) on 2026-12-06 17:36 UTC: kind, Kubernetes 1.37.0, Argo CD v3.6.4, Kyverno v1.20.0,
 Conftest v0.71.1, Checkov 3.4.14.
 
 A Deployment with three mistakes (the image tag latest, no resource limits, a privileged container) is
@@ -46,7 +46,7 @@ prod enforces the policies: the API server refuses the Deployment and returns ea
 
 ```text
 $ kubectl apply -f examples/policy-demo/bad-deployment.yaml
-Error from server: error when creating "examples/policy-demo/bad-deployment.yaml": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.; Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).
+Error from server: error when creating "examples/policy-demo/bad-deployment.yaml": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).; Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.
 ```
 
 dev audits the same policies: the Deployment is let through, with the same messages as warnings (shown on a server-side dry run, so nothing is stored).
@@ -131,7 +131,7 @@ prod runs podinfo as an Argo Rollouts Rollout. `examples/policy-demo/bad-rollout
 
 ```text
 $ kubectl apply -f examples/policy-demo/bad-rollout.yaml
-Error from server: error when creating "examples/policy-demo/bad-rollout.yaml": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.; Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).; Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.
+Error from server: error when creating "examples/policy-demo/bad-rollout.yaml": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).; Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.
 ```
 
 ```text
@@ -205,23 +205,23 @@ The policies cover every namespace except the system ones. The env label of a na
 ```text
 $ kubectl get namespaces -L gitops-platform/env
 NAME                 STATUS   AGE     ENV
-argo-rollouts        Active   9m10s   
-argocd               Active   11m     
-default              Active   11m     
-dev                  Active   9m14s   dev
-kube-node-lease      Active   11m     
-kube-public          Active   11m     
-kube-system          Active   11m     
-kyverno              Active   9m13s   
-local-path-storage   Active   11m     
-prod                 Active   3m50s   prod
-whoami-dev           Active   8m58s   dev
-whoami-prod          Active   3m21s   prod
+argo-rollouts        Active   5m2s    
+argocd               Active   6m35s   
+default              Active   7m2s    
+dev                  Active   2m13s   dev
+kube-node-lease      Active   7m2s    
+kube-public          Active   7m2s    
+kube-system          Active   7m2s    
+kyverno              Active   4m51s   
+local-path-storage   Active   6m54s   
+prod                 Active   105s    prod
+whoami-dev           Active   2m11s   dev
+whoami-prod          Active   76s     prod
 ```
 
 ```text
 $ sed 's/namespace: prod/namespace: whoami-prod/' examples/policy-demo/bad-deployment.yaml | kubectl apply -f -
-Error from server: error when creating "STDIN": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.; Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).
+Error from server: error when creating "STDIN": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).; Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.
 ```
 
 ```text
@@ -241,7 +241,7 @@ namespace/new-team created
 
 ```text
 $ sed 's/namespace: prod/namespace: new-team/' examples/policy-demo/bad-deployment.yaml | kubectl apply -f -
-Error from server: error when creating "STDIN": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.; Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).
+Error from server: error when creating "STDIN": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).; Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.
 ```
 
 A system namespace is not checked at all: the policies skip it, and so do Kyverno's webhooks, so that Kyverno can never stop the tools that run the cluster. Only cluster admins should be able to create anything there (RBAC).
