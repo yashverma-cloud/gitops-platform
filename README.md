@@ -108,7 +108,7 @@ Five rules, each with a message that says how to fix the resource:
 
 They apply to Pods and to the Deployments, StatefulSets, DaemonSets, Jobs, CronJobs and Argo Rollouts that create
 them, so a bad workload is refused when it is applied, not later when its pods fail to start. A Rollout that points
-at a Deployment (`workloadRef`) has no pod template of its own: the policies skip it and check the Deployment.
+at a Deployment (`workloadRef`) has no pod template of its own, so it passes; the Deployment it points at is checked.
 
 They cover every namespace except a fixed list of system ones: `kube-system`, `kube-public`, `kube-node-lease`,
 `argocd`, `kyverno`, `argo-rollouts` and `local-path-storage`. A namespace's `gitops-platform/env` label picks the
