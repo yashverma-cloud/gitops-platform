@@ -39,9 +39,9 @@ make status
      apps are Synced and Healthy.
 
   It is safe to run again: an existing cluster is kept and the rest is re-applied. From an empty cluster it took
-  420 and 465 s in two runs, with the kind node image already downloaded. Most of that is Kyverno: Healthy 238 and
-  271 s after the root app; the policies, Argo Rollouts and dev were Healthy by then. Every new cluster pulls the
-  Argo CD, Kyverno, Argo Rollouts, podinfo and whoami images again.
+  343 s at the last run, with the kind node image already downloaded. Most of that is Kyverno: Healthy 171 s after
+  the root app, with Argo Rollouts; the policies were ready 8 s later, and both dev apps 25 s after that. Every new
+  cluster pulls the Argo CD, Kyverno, Argo Rollouts, podinfo and whoami images again.
 - The root app is the one thing Argo CD does not manage from Git: `make up` applies `bootstrap/root-app.yaml`. After
   changing that file, run `make up` again.
 - `make sync-prod` syncs `podinfo-prod`, then `whoami-prod`, each to the commit Argo CD last compared, and waits for
@@ -67,10 +67,10 @@ Argo CD reads from GitHub, so push the branch first, then:
 make up REVISION=my-branch
 ```
 
-The root app then reads `apps/` from the branch, and a Kustomize patch in the root app points every child app that
-reads this repo (label `gitops-platform/source=this-repo`: the policies and both apps in dev and prod) at the same
-branch. The `kyverno` and `argo-rollouts` apps read their Helm charts and keep their pinned versions. `make up`
-without `REVISION` switches everything back to `main`.
+The root app then reads `apps/` from the branch, from its first sync on a new cluster, and a Kustomize patch in the
+root app points every child app that reads this repo (label `gitops-platform/source=this-repo`: the policies and both
+apps in dev and prod) at the same branch. The `kyverno` and `argo-rollouts` apps read their Helm charts and keep their
+pinned versions. `make up` without `REVISION` switches everything back to `main`.
 
 ## Make a change
 
