@@ -1,6 +1,6 @@
 # Policy demo
 
-Recorded by `make policy-demo` (scripts/policy-demo.sh) on 2026-12-06 13:07 UTC: kind, Kubernetes 1.37.0, Argo CD v3.6.4, Kyverno v1.20.0,
+Recorded by `make policy-demo` (scripts/policy-demo.sh) on 2026-12-06 14:30 UTC: kind, Kubernetes 1.37.0, Argo CD v3.6.4, Kyverno v1.20.0,
 Conftest v0.71.1, Checkov 3.4.14.
 
 A Deployment with three mistakes (the image tag latest, no resource limits, a privileged container) is
@@ -53,9 +53,9 @@ dev audits the same policies: the Deployment is let through, with the same messa
 
 ```text
 $ sed 's/namespace: prod/namespace: dev/' examples/policy-demo/bad-deployment.yaml | kubectl apply --dry-run=server -f -
-Warning: Policy disallow-privileged-host-path-dev failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.
-Warning: Policy disallow-latest-tag-dev failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).
 Warning: Policy require-requests-limits-dev failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.
+Warning: Policy disallow-latest-tag-dev failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).
+Warning: Policy disallow-privileged-host-path-dev failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.
 deployment.apps/policy-demo created (server dry run)
 ```
 
@@ -131,7 +131,7 @@ prod runs podinfo as an Argo Rollouts Rollout. `examples/policy-demo/bad-rollout
 
 ```text
 $ kubectl apply -f examples/policy-demo/bad-rollout.yaml
-Error from server: error when creating "examples/policy-demo/bad-rollout.yaml": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.; Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).
+Error from server: error when creating "examples/policy-demo/bad-rollout.yaml": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.; Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).; Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.
 ```
 
 ```text
@@ -154,11 +154,12 @@ $ conftest test --policy policies/conftest --namespace workloads --no-color exam
 9 tests, 9 passed, 0 warnings, 0 failures, 0 exceptions
 ```
 
-Checkov has no Argo Rollouts support: it skips kind Rollout, containers and all, and passes the bad Rollout without a word.
+Checkov has no Argo Rollouts support: it skips kind Rollout, containers and all. The bad Rollout passes: nothing is printed (--quiet shows only failures) and the exit code is 0.
 
 ```text
-$ checkov --framework kubernetes -f examples/policy-demo/bad-rollout.yaml -f examples/policy-demo/networkpolicy.yaml --compact --quiet --skip-download
+$ checkov --framework kubernetes -f examples/policy-demo/bad-rollout.yaml -f examples/policy-demo/networkpolicy.yaml --compact --quiet --skip-download; echo "exit code $?"
 
+exit code 0
 ```
 
 So CI gives Checkov each Rollout as a Deployment with the same pod template (scripts/policy-check.sh), and its container checks apply:
@@ -203,30 +204,30 @@ The policies cover every namespace except the system ones. The env label of a na
 
 ```text
 $ kubectl get namespaces -L gitops-platform/env
-NAME                 STATUS   AGE   ENV
-argo-rollouts        Active   20m   
-argocd               Active   22m   
-default              Active   23m   
-dev                  Active   20m   dev
-kube-node-lease      Active   23m   
-kube-public          Active   23m   
-kube-system          Active   23m   
-kyverno              Active   19m   
-local-path-storage   Active   23m   
-prod                 Active   14m   prod
-whoami-dev           Active   20m   dev
-whoami-prod          Active   14m   prod
+NAME                 STATUS   AGE     ENV
+argo-rollouts        Active   9m10s   
+argocd               Active   11m     
+default              Active   11m     
+dev                  Active   9m14s   dev
+kube-node-lease      Active   11m     
+kube-public          Active   11m     
+kube-system          Active   11m     
+kyverno              Active   9m13s   
+local-path-storage   Active   11m     
+prod                 Active   3m50s   prod
+whoami-dev           Active   8m58s   dev
+whoami-prod          Active   3m21s   prod
 ```
 
 ```text
 $ sed 's/namespace: prod/namespace: whoami-prod/' examples/policy-demo/bad-deployment.yaml | kubectl apply -f -
-Error from server: error when creating "STDIN": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.; Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).; Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.
+Error from server: error when creating "STDIN": admission webhook "vpol.validate.kyverno.svc-fail-2815b249" denied the request: Policy disallow-privileged-host-path-prod failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.; Policy require-requests-limits-prod failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.; Policy disallow-latest-tag-prod failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).
 ```
 
 ```text
 $ sed 's/namespace: prod/namespace: whoami-dev/' examples/policy-demo/bad-deployment.yaml | kubectl apply --dry-run=server -f -
-Warning: Policy disallow-privileged-host-path-dev failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.
 Warning: Policy disallow-latest-tag-dev failed: Use a version tag or a digest, for example nginx:1.27.3 or nginx@sha256:<digest>, instead of latest or no tag for: podinfo (ghcr.io/stefanprodan/podinfo:latest).
+Warning: Policy disallow-privileged-host-path-dev failed: Remove securityContext.privileged: true from container(s) podinfo. If a container needs one specific kernel capability, add only that one under securityContext.capabilities.add.
 Warning: Policy require-requests-limits-dev failed: Set resources.requests and resources.limits for both cpu and memory on container(s) podinfo, for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and memory: 128Mi, sized from what the container really uses.
 deployment.apps/policy-demo created (server dry run)
 ```
