@@ -7,9 +7,10 @@ metadata:
   name: kyverno
   namespace: argocd
   annotations:
-    # Created before the policies and the workloads. Argo CD does not wait for Kyverno to be healthy before the next
-    # wave, so kyverno-policies retries until the Kyverno CRDs exist.
+    # First, with Argo Rollouts: the root app creates the policies only once both are Synced and Healthy
+    # (bootstrap/argocd-cm.yaml), so the Kyverno CRDs and webhooks, and the Rollout CRD, exist before any policy.
     argocd.argoproj.io/sync-wave: "-2"
+    gitops-platform/wait-until-healthy: "true"
     # Kyverno's guidance for Argo CD: compare on the server, so fields filled in by admission webhooks are not drift.
     argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
   finalizers:

@@ -8,7 +8,9 @@ metadata:
   labels:
     gitops-platform/source: this-repo  # follows REVISION in a branch preview (scripts/bootstrap.sh)
   annotations:
+    # After Kyverno and Argo Rollouts; the workloads wait until the policies are ready (bootstrap/argocd-cm.yaml).
     argocd.argoproj.io/sync-wave: "-1"
+    gitops-platform/wait-until-healthy: "true"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
@@ -24,8 +26,8 @@ spec:
       prune: true
       selfHeal: true
     syncOptions:
-      - SkipDryRunOnMissingResource=true  # the CRDs come from the kyverno app, possibly a moment later
-    # On a new cluster the first sync can run before Kyverno is up; retry until it is.
+      - SkipDryRunOnMissingResource=true  # the CRDs come from the kyverno app
+    # The root app creates this app once Kyverno is up; if a sync still runs before that (a manual one), it retries.
     retry:
       limit: 10
       backoff:

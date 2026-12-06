@@ -8,8 +8,10 @@ metadata:
   name: argo-rollouts
   namespace: argocd
   annotations:
-    # Created with Kyverno, before the policies (which also check Rollouts) and the workloads.
+    # First, with Kyverno, and Synced and Healthy before the policies (which also check Rollouts) are created
+    # (bootstrap/argocd-cm.yaml): Kyverno marks a policy not ready if its Rollout CRD is missing when it checks.
     argocd.argoproj.io/sync-wave: "-2"
+    gitops-platform/wait-until-healthy: "true"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
