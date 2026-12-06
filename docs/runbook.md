@@ -7,8 +7,8 @@
   repo, for `make deploy-key`.
 - About 3 GB of free memory: the three nodes with Argo CD, Kyverno and podinfo in both environments used about
   2.2 GiB (`docker stats`).
-- No sudo and no cloud account. `make tools` downloads every pinned tool into `./bin` (yamllint and Checkov into
-  `./.venv`), each download checked against its sha256 in `versions.env`. The cluster's kubeconfig is
+- No sudo and no cloud account. `make tools` downloads every pinned tool into `./bin`, each binary checked against
+  its sha256 in `versions.env`; yamllint and Checkov install from PyPI at their pinned versions into `./.venv`. The cluster's kubeconfig is
   `./.kube/config`, so `~/.kube/config` is never touched.
 
 ## Bring it up from zero
@@ -36,8 +36,8 @@ make status
      the policies and dev are Synced and Healthy.
 
   It is safe to run again: an existing cluster is kept and the rest is re-applied. From an empty cluster it took
-  385 s with the kind node image already downloaded (162 s before Kyverno), most of it image pulls: Kyverno was
-  Healthy 145 s after the root app, with all ten policies ready at the same moment. Every new cluster pulls the
+  385 s with the kind node image already downloaded (162 s before Kyverno); pulling the Argo CD image alone took
+  about 95 s. Kyverno was Healthy 145 s after the root app, with all ten policies ready at the same moment. Every new cluster pulls the
   Argo CD, Kyverno and podinfo images again.
 - `make sync-prod` syncs prod to the commit Argo CD last compared and waits for Synced and Healthy. By then the prod
   policies are enforcing, so prod is checked from its very first sync.
@@ -57,13 +57,16 @@ Argo CD reads from GitHub, so push the branch first, then:
 make up REVISION=my-branch
 ```
 
-The root app then reads `apps/` from the branch, and a Kustomize patch in the root app points both child apps at the
-same branch. `make up` without `REVISION` switches everything back to `main`.
+The root app then reads `apps/` from the branch, and a Kustomize patch in the root app points every child app that
+reads this repo (label `gitops-platform/source=this-repo`: the policies, dev and prod) at the same branch. The
+`kyverno` app reads its Helm chart and keeps its pinned version. `make up` without `REVISION` switches everything
+back to `main`.
 
 ## Make a change
 
 1. Edit the manifests, for example the replica count in `workloads/podinfo/overlays/dev/kustomization.yaml`, and open
-   a pull request. CI runs yamllint, kustomize build and kubeconform; `make lint` runs the same checks locally.
+   a pull request. CI runs the validate, policy and terraform jobs (see the README); `make lint` and
+   `make policy-check` run the same checks locally.
 2. Merge. Argo CD checks Git every two to three minutes (two minutes plus up to one minute of jitter); no webhook can
    reach a laptop. To check now:
    `kubectl -n argocd annotate application podinfo-dev argocd.argoproj.io/refresh=normal --overwrite`.
@@ -97,7 +100,8 @@ selfHeal: a policy deleted or edited by hand in the cluster comes back from Git 
   or adjust its cases in `policies/kyverno/tests/`, and the matching Rego in `policies/conftest/` with its unit
   tests. `make policy-check` runs everything CI runs. Merge, and Argo CD applies it.
 - If Kyverno is down: dev changes go through unchecked (failurePolicy Ignore) and are caught by the next background
-  scan; prod changes are refused until it is back (failurePolicy Fail). Kyverno's webhooks never see `kube-system` or
+  scan; prod changes are refused until it is back (failurePolicy Fail), and so are replacement pods, for example
+  after a node drain. One admission controller replica is a laptop choice; a production cluster runs three. Kyverno's webhooks never see `kube-system` or
   `argocd`, so Argo CD keeps working either way.
 
 `make policy-demo` (cluster up, after `make sync-prod`) shows a bad Deployment refused in prod, let through with

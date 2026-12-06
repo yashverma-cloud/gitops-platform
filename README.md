@@ -4,8 +4,8 @@ GitOps on a laptop. A three-node kind cluster runs Argo CD, and one root Applica
 workload to dev and prod from Kustomize overlays. Git is the only way to change either environment: dev follows Git
 on its own and reverts anything changed by hand; prod shows drift but changes only when a person syncs it.
 
-Policy guardrails check every change twice. Kyverno, installed by the same app of apps, checks what reaches the
-cluster: dev records and warns, prod refuses. CI runs the same rules (Conftest), Checkov and the Kyverno tests on
+Policy guardrails check every change to dev and prod twice. Kyverno, installed by the same app of apps, checks what
+reaches the cluster: dev records and warns, prod refuses. CI runs the same rules (Conftest), Checkov and the Kyverno tests on
 every pull request, so a violation fails the pull request before anyone reviews it.
 
 | | dev | prod |
@@ -14,7 +14,7 @@ every pull request, so a violation fails the pull request before anyone reviews 
 | Sync | automatic, with prune and selfHeal | manual (`make sync-prod` or Sync in the UI) |
 | Change made by hand in the cluster | reverted by Argo CD within seconds | shown as OutOfSync, left for a person |
 | Resource that breaks a policy | let through, with a warning and a policy report | refused, with the policy's message |
-| Kyverno itself down | changes go through (fail open) | changes wait until it is back (fail closed) |
+| Kyverno itself down | changes go through (fail open) | refused until it is back, replacement pods included (fail closed) |
 
 ## Layout
 
@@ -30,7 +30,7 @@ every pull request, so a violation fails the pull request before anyone reviews 
 | `examples/policy-demo/` | The bad and the fixed Deployment used by `make policy-demo` |
 | `scripts/` | Tool download, bootstrap, status, manual sync, demos, lint and policy checks |
 | `docs/` | [Runbook](docs/runbook.md), [drift demo](docs/drift-demo.md), [policy demo](docs/policy-demo.md), case study notes |
-| `versions.env` | Every pinned version, with a sha256 for each download |
+| `versions.env` | Every pinned version, with a sha256 for each binary and manifest download |
 
 ## Quick start
 
@@ -63,7 +63,8 @@ Five rules, each with a message that says how to fix the resource:
 | `require-run-as-non-root` | a container that may run as root: `runAsNonRoot` not true, or `runAsUser: 0` |
 
 They apply to Pods and to the Deployments, StatefulSets, DaemonSets, Jobs and CronJobs that create them, so a bad
-Deployment is refused when it is applied, not later when its pods fail to start. The same rules run in four places:
+Deployment is refused when it is applied, not later when its pods fail to start. They cover the dev and prod
+namespaces, where the workloads run; other namespaces are not checked, and a new environment gets its own overlay. The same rules run in four places:
 
 | Where | When | What |
 |---|---|---|

@@ -61,12 +61,13 @@ its own sections.
   requests and limits; no privileged containers or `hostPath` volumes; non-empty `app.kubernetes.io/name` and
   `owner` labels; no root containers (`runAsNonRoot`, no `runAsUser: 0`). Each failure message names the container
   or volume and says how to fix it. They cover Pods and the Deployments, StatefulSets, DaemonSets, Jobs and CronJobs
-  that create them, and `kubectl debug` containers.
+  that create them, in the dev and prod namespaces; the image, privileged and root checks also cover `kubectl
+  debug` containers.
 - One Kustomize base and two overlays, each a single JSON patch: dev runs Audit and Warn (let through, warned,
   recorded in a policy report) and fails open if Kyverno is down; prod runs Deny and fails closed. Both sets are
   deployed by one auto-synced app with selfHeal, which retries until Kyverno's CRDs exist on a new cluster.
-- `kyverno test`: 25 results, a passing and failing set per policy, including init containers, a CronJob, a registry
-  port that is not a tag, and an owner label on the Deployment but not on its pods. A second check runs the ten
+- `kyverno test`: 26 results, a passing and failing set per policy, including init containers, CronJobs, a registry
+  port that is not a tag, and owner labels on a Deployment or CronJob but not on the pods it creates. A second check runs the ten
   policies as deployed against the workloads as deployed: exactly one pass per policy.
 - Conftest (OPA 1.21, Rego v1): the same five rules for CI, with 21 unit tests, plus one rule the cluster cannot
   check: every prod Deployment needs a PodDisruptionBudget whose selector matches its pods. Admission sees one object
@@ -88,7 +89,8 @@ its own sections.
 ## Results (step 2, measured 5 and 6 Dec 2026 on the same laptop)
 
 - CI on every pull request: the three jobs ran in parallel in 9 s, 43 s and 57 s, tool downloads included, so about
-  one minute from push to result. `make policy-check` locally: 22 s with the tools already downloaded.
+  one minute from push to result. `make policy-check` locally, with the tools already downloaded: 22 s on an idle
+  laptop, about 70 s with the cluster running.
 - Checkov on the workload before the fixes: 174 passed, 6 failed (three checks in each environment: service account
   token, UID below 10000, no NetworkPolicy). After: 180 passed, 0 failed, 0 skipped.
 - Checkov on `terraform/`: 75 passed, 0 failed, 3 skipped with a written reason (see below).
@@ -130,3 +132,13 @@ its own sections.
   on `Resource: "*"`, which in a key policy means the key itself. They are skipped inline with that reason.
 - Argo CD runs the Kyverno chart's pre-install check for legacy policies as a PreSync hook on every sync of the
   Kyverno app: a Job of 32 s on the first run, 21 s of it pulling its image.
+- After the Kyverno app was added, the root app kept turning OutOfSync for a few seconds and syncing itself back. Since
+  Argo CD 3.3, the controller adds its own finalizers to a child app whose chart has delete hooks, so that the hooks
+  run before the app is deleted. They are not in Git, so root removed them on every sync and the controller added them
+  again. The fix, from the Argo CD maintainers (argoproj/argo-cd#27533): root ignores those finalizers only, with
+  `RespectIgnoreDifferences=true` so its syncs keep them. Root then stayed Synced for three minutes, a prod sync
+  included.
+- A reviewer found that four checks of the form `command && echo ok` could not fail the scripts: with `set -e`, a
+  failure on the left of `&&` does not stop the script. A formatting error, a tflint finding, a yamllint error or a
+  broken policy build would have passed CI. Each now runs on its own line, and each was shown to fail on a planted
+  error.
