@@ -1,0 +1,58 @@
+# The demo Rollout with the three mistakes of bad-deployment.yaml: the image tag latest, no resource limits, a
+# privileged container. fixed-rollout.yaml is the same file without them. scripts/policy-demo.sh uses both; nothing
+# deploys them from Git.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: policy-demo
+  namespace: prod
+  labels:
+    app.kubernetes.io/name: policy-demo
+    owner: platform-team
+spec:
+  replicas: 1
+  strategy:
+    canary:
+      steps:
+        - setWeight: 50
+        - pause: {duration: 30s}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: policy-demo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: policy-demo
+        owner: platform-team
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: podinfo
+          image: ghcr.io/stefanprodan/podinfo:latest
+          ports:
+            - name: http
+              containerPort: 9898
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            privileged: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
