@@ -6,6 +6,18 @@ source "$(dirname "$0")/lib.sh"
 
 (( $# )) || die "usage: scripts/sync.sh <application>..."
 
+# aborted <application>: if Argo Rollouts has aborted a release of one of the application's Rollouts, says so and
+# what to do. A Rollout whose new spec the controller has not seen yet does not count: syncing a fix clears the abort.
+aborted() {
+  local ns
+  ns=$(kubectl -n argocd get application "$1" -o jsonpath='{.spec.destination.namespace}')
+  kubectl -n "$ns" get rollouts \
+    -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.generation}|{.status.observedGeneration}|{.status.abort}|{.status.message}{"\n"}{end}' \
+    2>/dev/null | awk -F'|' -v ns="$ns" '$2 == $3 && $4 == "true" {
+      printf "%s/%s: %s\n", ns, $1, $5
+      print "The previous version keeps serving. Revert the commit in Git and sync again: docs/runbook.md, Rollback." }'
+}
+
 sync_app() {
   local app=$1 revision options phase start
   field() { kubectl -n argocd get application "$app" -o jsonpath="$1"; }
@@ -30,8 +42,9 @@ sync_app() {
   phase=$(field '{.status.operationState.phase}')
   [[ "$phase" == "Succeeded" ]] || die "sync $phase: $(field '{.status.operationState.message}')"
   echo "    sync Succeeded after $((SECONDS - start))s"
-  # A Rollout whose pod template changed now runs its canary steps: Healthy comes when the release is promoted.
-  wait_app "$app" Synced/Healthy 420
+  # A Rollout whose pod template changed now runs its canary steps: Healthy comes when the release is promoted, and
+  # an aborted release ends the wait at once.
+  wait_app "$app" Synced/Healthy 420 aborted
 }
 
 for app in "$@"; do

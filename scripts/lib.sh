@@ -27,15 +27,20 @@ app_state() {
   kubectl -n argocd get application "$1" -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true
 }
 
-# wait_app <application> <sync>/<health> <timeout seconds>: waits until the application reaches that state.
+# wait_app <application> <sync>/<health> <timeout seconds> [check]: waits until the application reaches that state.
+# check, a function given the application's name, runs on every try; whatever it prints ends the wait as a failure.
 wait_app() {
-  local app=$1 want=$2 timeout=$3 start=$SECONDS seen="" now
+  local app=$1 want=$2 timeout=$3 check=${4:-} start=$SECONDS seen="" now problem
   while :; do
     now=$(app_state "$app")
     [[ "$now" == "$want" ]] && break
     if [[ "$now" != "$seen" ]]; then
       printf '    %-16s %s\n' "$app" "${now:-not created yet}"
       seen=$now
+    fi
+    if [[ -n "$check" ]]; then
+      problem=$("$check" "$app")
+      [[ -z "$problem" ]] || die "$problem"
     fi
     (( SECONDS - start < timeout )) || die "$app is '${now}' after ${timeout}s, expected $want"
     sleep 3
