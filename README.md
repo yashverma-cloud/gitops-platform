@@ -30,7 +30,7 @@ and which rules apply to a namespace.
 | Path | What it is |
 |---|---|
 | `cluster/kind.yaml` | kind cluster: one control plane, two workers |
-| `bootstrap/root-app.yaml` | The root Application; `scripts/bootstrap.sh` installs Argo CD and applies it |
+| `bootstrap/` | The root Application, and the Argo CD setting that makes it create the apps in order; `scripts/bootstrap.sh` installs Argo CD and applies both |
 | `apps/` | The child Applications the root app creates: Kyverno, its policies, Argo Rollouts, and one app per team and environment |
 | `workloads/podinfo/` | Kustomize base (podinfo with probes, requests and limits, non-root, a NetworkPolicy); the dev overlay, and the prod overlay that makes it a Rollout with its canary Services, AnalysisTemplate and PodDisruptionBudget |
 | `workloads/whoami/` | A second team's app, each environment in its own namespace |
@@ -50,7 +50,7 @@ stays in `./.kube`.
 
 ```sh
 make deploy-key    # once per clone: a read-only deploy key so Argo CD can read this private repo
-make up            # kind cluster, Argo CD, root app; Kyverno, its policies, Argo Rollouts and dev sync on their own
+make up            # kind cluster, Argo CD, root app; then Kyverno and Argo Rollouts, the policies and dev, in order
 make sync-prod     # prod waits for a person
 make status        # applications Synced and Healthy, policies ready, each namespace's workloads and policy reports
 make drift-demo    # change dev by hand and watch Argo CD put it back

@@ -27,14 +27,16 @@ make status
   by hand under Settings > Deploy keys.
 - `make up`:
   1. creates the kind cluster `gitops` (one control plane, two workers) from the node image pinned by digest;
-  2. downloads the Argo CD install manifest for the pinned tag, checks its sha256, applies it server-side and waits
-     until every Argo CD component is available;
+  2. downloads the Argo CD install manifest for the pinned tag, checks its sha256, applies it server-side, waits
+     until every Argo CD component is available, and adds a health check for Applications to `argocd-cm`
+     (`bootstrap/argocd-cm.yaml`);
   3. stores the deploy key as an Argo CD repository secret (in the cluster only);
-  4. applies `bootstrap/root-app.yaml`. Argo CD reads `apps/` from Git and creates `kyverno`, `kyverno-policies`,
-     `argo-rollouts`, `podinfo-dev`, `podinfo-prod`, `whoami-dev` and `whoami-prod`. The platform apps and dev sync
-     straight away (the policies retry until Kyverno's CRDs exist); prod stays OutOfSync and Missing until
-     `make sync-prod`. `make up` waits until Kyverno, the policies, Argo Rollouts and both dev apps are Synced and
-     Healthy.
+  4. applies `bootstrap/root-app.yaml`. Argo CD reads `apps/` from Git and creates the apps a wave at a time, each
+     wave once the apps before it are Synced and Healthy: `kyverno` and `argo-rollouts`, then `kyverno-policies`,
+     then `podinfo-dev`, `podinfo-prod`, `whoami-dev` and `whoami-prod`. So Kyverno's CRDs and the Rollout CRD exist
+     before any policy, and the policies are ready before any workload. dev syncs on its own; prod stays OutOfSync
+     and Missing until `make sync-prod`. `make up` waits until Kyverno, Argo Rollouts, the policies and both dev
+     apps are Synced and Healthy.
 
   It is safe to run again: an existing cluster is kept and the rest is re-applied. From an empty cluster it took
   420 and 465 s in two runs, with the kind node image already downloaded. Most of that is Kyverno: Healthy 238 and
@@ -199,8 +201,8 @@ on GitHub (Settings > Deploy keys) and then delete `.secrets/`.
 | Pods fail with "too many open files" | inotify limits too low for a multi-node kind cluster (a known kind issue): `sudo sysctl fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288`. |
 | Pods restart or stay Pending, `docker stats` near the memory limit | Not enough memory for the three nodes. Stop other containers or give the VM more memory. |
 | `make ui` says port 8080 is in use | `kubectl -n argocd port-forward svc/argocd-server 8081:443` and open https://localhost:8081. |
-| `kyverno-policies` shows `no matches for kind "ValidatingPolicy"` on a new cluster | Expected for the first minute or two: the policies need Kyverno's CRDs, which come from the `kyverno` app. The app retries on its own. |
-| `kyverno-policies` stays Degraded; `kubectl get validatingpolicies` shows READY false | `kubectl get validatingpolicy <name> -o jsonpath='{.status.conditionStatus.conditions}'` names what is missing. "missing permissions" means Kyverno's reports controller cannot read a resource the policy matches: add it under `reportsController.rbac.clusterRole.extraResources` in `apps/kyverno.yaml`. Kyverno checks this when a policy is created, so recreate the policy (or the cluster) after the fix. |
+| `kyverno-policies` shows `no matches for kind "ValidatingPolicy"` on a new cluster | The policies need Kyverno's CRDs, from the `kyverno` app. The root app creates `kyverno-policies` only once Kyverno is Synced and Healthy, so this shows only after a sync by hand before that; the app retries on its own. |
+| `kyverno-policies` stays Degraded; `kubectl get validatingpolicies` shows READY false | `kubectl get validatingpolicy <name> -o jsonpath='{.status.conditionStatus.conditions}'` names what is missing. "missing permissions" means Kyverno's reports controller cannot read a resource the policy matches: add it under `reportsController.rbac.clusterRole.extraResources` in `apps/kyverno.yaml`. Kyverno checks this when a policy changes or its admission controller starts, so after the fix run `kubectl -n kyverno rollout restart deployment kyverno-admission-controller`. The same message for `rollouts` alone, on a cluster whose RBAC is fine, means the policies came before Argo Rollouts' CRD: the root app's waves prevent that (`bootstrap/argocd-cm.yaml`), and the restart clears it. |
 | A change to prod is refused with `admission webhook ... denied the request` | A policy refused it, and the message says what to change. See [Policies](#policies). |
 | `make sync-prod` stops with `RolloutAborted` | The canary check failed, or the new pods never became ready, and the previous version is serving. `kubectl -n prod describe analysisrun <name>` shows each measurement; then revert the commit ([Rollback](#rollback-revert-the-commit)). |
 | prod's podinfo has a Deployment next to the Rollout, and Argo CD marks the Deployment as needing pruning | The cluster was created before prod became a Rollout, and manual syncs do not prune. Recreate it (`make down`, `make up`, `make sync-prod`), or sync `podinfo-prod` in the UI with Prune ticked. |

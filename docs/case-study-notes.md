@@ -243,6 +243,14 @@ releases with automatic analysis, and the policies widened to every namespace.
   webhook's refusal: the policy demo then showed one of the three mistakes instead of all three. Each validation now
   tests for `workloadRef` first, the five prod policies share one webhook again, and a test case in each policy's
   `kyverno test` pins it.
+- The final run from an empty cluster failed once: `kyverno-policies` stayed Degraded, every policy "not ready for
+  reporting, missing permissions" for Rollouts, although the permission was granted. The Rollout CRD had arrived 2.5
+  minutes after the policies (Argo CD fetched that chart late), and Kyverno checks a policy's permissions only when
+  the policy changes or its admission controller starts. Earlier runs passed because the chart came sooner: since v1.8
+  Argo CD does not wait for a child Application to be healthy before the next sync wave. A health check for
+  Applications in `argocd-cm` (`bootstrap/argocd-cm.yaml`), limited to the apps annotated
+  `gitops-platform/wait-until-healthy`, now makes the root app create the apps in order and wait for each wave:
+  Kyverno and Argo Rollouts, then the policies, then the workloads.
 
 ## Limits
 
