@@ -6,6 +6,7 @@
 #   terraform  fmt, then init (no backend, no credentials), validate, tflint and Checkov over terraform/
 # Nothing here talks to a cluster or a cloud account. Usage: scripts/policy-check.sh [check...]   (default: all)
 source "$(dirname "$0")/lib.sh"
+# Each check runs on its own line: with set -e, a failure on the left of `cmd && echo ok` does not stop the script.
 
 checks=("$@")
 (( ${#checks[@]} )) || checks=(kyverno conftest checkov terraform)
@@ -74,7 +75,8 @@ check_terraform() {
   mkdir -p "$TF_PLUGIN_CACHE_DIR" "$TFLINT_PLUGIN_DIR"
 
   log "terraform fmt"
-  terraform fmt -check -recursive -diff terraform && echo "    ok"
+  terraform fmt -check -recursive -diff terraform
+  echo "    ok"
   for dir in terraform/examples/*/; do
     dir=${dir%/}
     log "terraform init (no backend, no credentials) and validate: $dir"
@@ -85,8 +87,12 @@ check_terraform() {
   log "tflint: Terraform language rules and the AWS ruleset, module and example"
   # --config must be absolute: with --recursive a relative one is looked up in each folder, and the AWS ruleset
   # would silently not run in the module.
-  (cd terraform && tflint --init >/dev/null \
-    && "${no_aws[@]}" tflint --recursive --config "$ROOT/terraform/.tflint.hcl" --format compact) && echo "    ok"
+  (
+    cd terraform
+    tflint --init >/dev/null
+    "${no_aws[@]}" tflint --recursive --config "$ROOT/terraform/.tflint.hcl" --format compact
+  )
+  echo "    ok"
 
   log "checkov: terraform/"
   checkov --framework terraform -d terraform "${checkov_flags[@]}"
