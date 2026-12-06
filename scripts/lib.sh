@@ -43,7 +43,7 @@ wait_app() {
       seen=$now
     fi
     if [[ -n "$check" ]]; then
-      problem=$("$check" "$app")
+      problem=$("$check" "$app") || true  # a check that cannot run this time (an API hiccup) is no verdict
       [[ -z "$problem" ]] || die "$problem"
     fi
     (( SECONDS - start < timeout )) || die "$app is '${now}' after ${timeout}s, expected $want"
