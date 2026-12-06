@@ -8,6 +8,12 @@
 #
 # Why not /healthz or /readyz: the probes check those already, and a pod that fails them never receives requests. The
 # release this catches is one that passes its probes and still fails users: the canary demo ships one.
+#
+# Each request opens a new connection (Connection: close). Otherwise the controller keeps one connection open, and an
+# open connection stays with the pod it first reached: in the first canary demo, every request went to one pod of the
+# previous release, through the canary Service, after the Service had moved to the new pods, and a bad release was
+# promoted. The first request waits five seconds (initialDelay): Argo Rollouts points the canary Service at the new
+# pods just before the analysis starts, and the nodes take a moment to follow.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -15,6 +21,7 @@ metadata:
 spec:
   metrics:
     - name: page
+      initialDelay: 5s
       interval: 5s
       count: 6
       consecutiveErrorLimit: 2
@@ -25,3 +32,5 @@ spec:
           headers:
             - key: User-Agent
               value: Mozilla/5.0 (canary analysis)
+            - key: Connection
+              value: close
