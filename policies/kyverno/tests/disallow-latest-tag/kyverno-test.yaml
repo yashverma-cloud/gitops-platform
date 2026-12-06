@@ -6,6 +6,7 @@ policies:
   - ../../base/disallow-latest-tag.yaml
 resources:
   - resources.yaml
+  - ../rollouts.yaml
 results:
   - policy: disallow-latest-tag
     isValidatingPolicy: true
@@ -21,4 +22,14 @@ results:
     isValidatingPolicy: true
     kind: CronJob
     resources: [latest-init-container]
+    result: fail
+  - policy: disallow-latest-tag
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [good-rollout]
+    result: pass
+  - policy: disallow-latest-tag
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [bad-rollout]
     result: fail

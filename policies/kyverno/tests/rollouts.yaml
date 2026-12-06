@@ -1,0 +1,47 @@
+# Argo Rollouts' Rollout, which prod runs podinfo as. Every policy is tested against both: the policies must check a
+# Rollout's pod template exactly as they check a Deployment's.
+# Pass: the pod template of prod's podinfo, cut down.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: good-rollout
+spec:
+  replicas: 5
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  strategy:
+    canary:
+      steps: [{setWeight: 20}, {pause: {duration: 30s}}]
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web, owner: web-team}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: web
+          image: ghcr.io/stefanprodan/podinfo:6.17.0
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext: {allowPrivilegeEscalation: false}
+---
+# Fail, once for each policy: the tag latest, no requests or limits, a privileged container, no owner label on the
+# pods, and nothing that stops it running as root.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: bad-rollout
+  labels: {app.kubernetes.io/name: web, owner: web-team}  # on the Rollout only: its pods would not carry them
+spec:
+  replicas: 5
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  strategy:
+    canary:
+      steps: [{setWeight: 20}, {pause: {duration: 30s}}]
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/stefanprodan/podinfo:latest
+          securityContext: {privileged: true}

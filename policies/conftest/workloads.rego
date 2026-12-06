@@ -2,10 +2,13 @@
 # conftest evaluates one document at a time; every message names the resource and says what to change.
 package workloads
 
-# Where the pod is described: a Pod itself, a controller's pod template, or a CronJob's job template.
+# Where the pod is described: a Pod itself, a controller's pod template, or a CronJob's job template. An Argo
+# Rollouts Rollout has a pod template like a Deployment's.
+templated_kinds := {"Deployment", "StatefulSet", "DaemonSet", "Job", "Rollout"}
+
 pod := input if input.kind == "Pod"
 
-pod := input.spec.template if input.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+pod := input.spec.template if input.kind in templated_kinds
 
 pod := input.spec.jobTemplate.spec.template if input.kind == "CronJob"
 
@@ -15,7 +18,7 @@ labels_path := "metadata.labels" if input.kind == "Pod"
 
 labels_path := "spec.jobTemplate.spec.template.metadata.labels" if input.kind == "CronJob"
 
-labels_path := "spec.template.metadata.labels" if input.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+labels_path := "spec.template.metadata.labels" if input.kind in templated_kinds
 
 resource := sprintf("%s %s", [input.kind, input.metadata.name])
 

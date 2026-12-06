@@ -6,6 +6,7 @@ policies:
   - ../../base/require-requests-limits.yaml
 resources:
   - resources.yaml
+  - ../rollouts.yaml
 results:
   - policy: require-requests-limits
     isValidatingPolicy: true
@@ -16,4 +17,14 @@ results:
     isValidatingPolicy: true
     kind: Deployment
     resources: [no-limits, no-resources, init-container-without-limits]
+    result: fail
+  - policy: require-requests-limits
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [good-rollout]
+    result: pass
+  - policy: require-requests-limits
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [bad-rollout]
     result: fail

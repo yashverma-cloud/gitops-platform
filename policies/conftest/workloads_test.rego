@@ -53,6 +53,27 @@ test_compliant_cronjob_passes if {
 	count(workloads.deny) == 0 with input as cronjob
 }
 
+# good_deployment as an Argo Rollouts Rollout, as prod runs podinfo.
+good_rollout := object.union(good_deployment, {
+	"apiVersion": "argoproj.io/v1alpha1",
+	"kind": "Rollout",
+	"spec": {"strategy": {"canary": {"steps": [{"setWeight": 20}, {"pause": {"duration": "30s"}}]}}},
+})
+
+test_compliant_rollout_passes if {
+	count(workloads.deny) == 0 with input as good_rollout
+}
+
+test_rollout_checked_like_a_deployment if {
+	bad := json.patch(good_rollout, [{"op": "add", "path": "/spec/template/spec/containers/0/securityContext", "value": {"privileged": true}}])
+	denied_once(bad, "Rollout web: container web is privileged")
+}
+
+test_rollout_labels_on_its_pod_template if {
+	bad := json.patch(good_rollout, [{"op": "remove", "path": "/spec/template/metadata/labels/owner"}])
+	denied_once(bad, "Rollout web: the pods have no owner label. Add it, with a non-empty value, to spec.template.metadata.labels")
+}
+
 test_other_kinds_are_ignored if {
 	count(workloads.deny) == 0 with input as {"kind": "Service", "metadata": {"name": "web"}, "spec": {}}
 }

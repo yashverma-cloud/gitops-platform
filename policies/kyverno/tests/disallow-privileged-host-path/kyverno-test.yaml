@@ -6,6 +6,7 @@ policies:
   - ../../base/disallow-privileged-host-path.yaml
 resources:
   - resources.yaml
+  - ../rollouts.yaml
 results:
   - policy: disallow-privileged-host-path
     isValidatingPolicy: true
@@ -16,4 +17,14 @@ results:
     isValidatingPolicy: true
     kind: Deployment
     resources: [privileged, host-path, privileged-init-container]
+    result: fail
+  - policy: disallow-privileged-host-path
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [good-rollout]
+    result: pass
+  - policy: disallow-privileged-host-path
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [bad-rollout]
     result: fail

@@ -6,6 +6,7 @@ policies:
   - ../../base/require-labels.yaml
 resources:
   - resources.yaml
+  - ../rollouts.yaml
 results:
   - policy: require-labels
     isValidatingPolicy: true
@@ -26,4 +27,14 @@ results:
     isValidatingPolicy: true
     kind: CronJob
     resources: [labels-on-cronjob-only]
+    result: fail
+  - policy: require-labels
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [good-rollout]
+    result: pass
+  - policy: require-labels
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [bad-rollout]
     result: fail
