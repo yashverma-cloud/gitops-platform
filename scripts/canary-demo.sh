@@ -36,45 +36,36 @@ shown() {
   printf '```text\n$ %s\n%s\n```\n\n' "$1" "$output" >> "$md"
 }
 
-# runs: the names of the analysis runs of the release in progress, oldest first. A version shipped again (the demo
-# run twice) keeps its hash, and its old runs, but gets a new revision, which is in each run's name:
-# <rollout>-<hash>-<revision>-<step>.
-runs() {
-  local hash revision
-  IFS='|' read -r hash revision <<< "$(ro '{.status.currentPodHash}|{.metadata.annotations.rollout\.argoproj\.io/revision}')"
-  kubectl -n "$ns" get analysisruns -l "rollouts-pod-template-hash=$hash" --sort-by=.metadata.creationTimestamp -o name \
-    | grep "/$rollout-$hash-$revision-" || true
+# snapshot: the Rollout's status in one call: hash|phase|abort|step|updated|available|stable|revision. The API leaves
+# out a field while it is 0 or false, hence the | between them.
+snapshot() {
+  ro '{.status.currentPodHash}|{.status.phase}|{.status.abort}|{.status.currentStepIndex}|{.status.updatedReplicas}|{.status.availableReplicas}|{.status.stableRS}|{.metadata.annotations.rollout\.argoproj\.io/revision}'
 }
 
-# state: what the release is doing, on one line: the step, the pods of the new version, and its latest analysis run.
-state() {
-  local step updated available run ar=""
-  IFS='|' read -r step updated available <<< \
-    "$(ro '{.status.currentStepIndex}|{.status.updatedReplicas}|{.status.availableReplicas}')"
-  run=$(runs | tail -1)
-  # | between the fields: the API leaves out a count while it is 0.
-  [[ -z "$run" ]] || ar=$(kubectl -n "$ns" get "$run" \
-    -o jsonpath='{.status.phase}|{.status.metricResults[0].successful}|{.status.metricResults[0].error}' \
-    | awk -F'|' '{ printf "%s, %d ok, %d errors", ($1 == "" ? "Pending" : $1), $2, $3 }')
-  if [[ "$(ro '{.status.abort}')" == "true" ]]; then
-    step="aborted"
-  else
-    step=${step_names[${step:-0}]:-step $step}
-  fi
-  printf '%-17s new version: %s of %s pods; available: %s   %s' "$step" "${updated:-0}" "$replicas" "${available:-0}" \
-    "${ar:+analysis $ar}"
+# runs <hash> <revision>: the analysis runs of one release, in step order, one line each: name|phase|ok|errors. A
+# version shipped again (the demo run twice) keeps its hash, and its old runs, but gets a new revision, which is in
+# each run's name: <rollout>-<hash>-<revision>-<step>.
+runs() {
+  kubectl -n "$ns" get analysisruns -l "rollouts-pod-template-hash=$1" \
+    -o jsonpath='{range .items[*]}{.metadata.name}|{.status.phase}|{.status.metricResults[0].successful}|{.status.metricResults[0].error}{"\n"}{end}' \
+    | grep "^$rollout-$1-$2-" | sort || true
+}
+
+# current_runs: the names of the analysis runs of the release in progress.
+current_runs() {
+  local hash revision
+  IFS='|' read -r hash _ _ _ _ _ _ revision <<< "$(snapshot)"
+  runs "$hash" "$revision" | cut -d'|' -f1
 }
 
 # canary_up: during the bad release, once the new version has a Ready pod: records what Kubernetes sees, and what a
-# user gets from that pod. Returns at once while no pod of the new version is Ready yet.
+# user gets from that pod. Returns at once while no pod of the new version is Ready yet. Uses watch's $hash.
 canary_up() {
-  local hash
-  hash=$(ro '{.status.currentPodHash}')
   [[ "$(kubectl -n "$ns" get pods -l "rollouts-pod-template-hash=$hash" \
     -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}')" == *True* ]] || return 0
   canary_seen=yes
   {
-    printf '```\n\nThe new version'"'"'s pod, while the analysis runs (the table goes on below):\n\n'
+    printf '```\n\nThe new version'"'"'s pod, as soon as it was Ready (the table goes on below):\n\n'
     printf '```text\n$ kubectl -n prod get pods -l rollouts-pod-template-hash=%s\n%s\n' "$hash" \
       "$(kubectl -n "$ns" get pods -l "rollouts-pod-template-hash=$hash" 2>&1)"
     printf '$ curl -s -o /dev/null -w "%%{http_code}" http://podinfo-canary.prod.svc.cluster.local:9898/readyz\n%s\n' \
@@ -85,37 +76,47 @@ canary_up() {
   echo "    (the new version's pod is Ready, its /readyz answers 200 and its page 500: recorded)"
 }
 
-# watch <promoted|aborted> <hash before the change>: prints and records each change of state until the release ends
-# as expected, and stops the demo if it ends the other way.
+# watch <promoted|aborted> <hash before the change>: prints and records each change of state until the release ends,
+# and stops the demo unless it ends as expected. Sets $elapsed (seconds to the end) and $aborted_at.
 watch() {
-  local want=$1 before=$2 line last="" hash phase abort updated stable
-  start=$SECONDS
+  local want=$1 before=$2 line last="" outcome="" hash phase abort step updated available stable revision analysis
+  start=$SECONDS aborted_at=""
   printf '```text\nseconds  state\n' >> "$md"
   while :; do
-    IFS='|' read -r hash phase abort updated stable <<< \
-      "$(ro '{.status.currentPodHash}|{.status.phase}|{.status.abort}|{.status.updatedReplicas}|{.status.stableRS}')"
+    IFS='|' read -r hash phase abort step updated available stable revision <<< "$(snapshot)"
     # The controller needs a moment to see the change: until then the status still describes the old version.
     if [[ -n "$hash" && "$hash" != "$before" ]]; then
-      line=$(state)
+      analysis=$(runs "$hash" "$revision" | tail -1 \
+        | awk -F'|' 'NF { printf "analysis %s, %d ok, %d errors", ($2 == "" ? "Pending" : $2), $3, $4 }')
+      if [[ "$abort" == "true" ]]; then
+        step=aborted aborted_at=${aborted_at:-$((SECONDS - start))}
+        [[ "${updated:-0}" != 0 ]] || outcome=aborted
+      else
+        step=${step_names[${step:-0}]:-step $step}
+        [[ "$phase" != "Healthy" || "$stable" != "$hash" ]] || outcome=promoted
+      fi
+      line=$(printf '%-17s new version: %s of %s pods; available: %s   %s' "$step" "${updated:-0}" "$replicas" \
+        "${available:-0}" "$analysis")
       if [[ "$line" != "$last" ]]; then
         printf '%7s  %s\n' "$((SECONDS - start))" "$line" | tee -a "$md"
         last=$line
       fi
+      if [[ -n "$outcome" ]]; then
+        elapsed=$((SECONDS - start))
+        case $outcome in
+          promoted) line="done: the new version is the stable one, on all $replicas pods" ;;
+          aborted) line="done: the new version has no pods left; the stable one has all $replicas" ;;
+        esac
+        printf '%7s  %s\n```\n\n' "$elapsed" "$line" >> "$md"
+        printf '%7s  %s\n' "$elapsed" "$line"
+        [[ "$outcome" == "$want" ]] || die "the release was $outcome, expected $want: $(ro '{.status.message}')"
+        return
+      fi
       if [[ "$want" == aborted && -z "${canary_seen:-}" && "${updated:-0}" -ge 1 ]]; then canary_up; fi
-      if [[ "$abort" == "true" && "${updated:-0}" == 0 ]]; then
-        [[ "$want" == aborted ]] || die "the release was aborted: $(ro '{.status.message}')"
-        break
-      fi
-      if [[ "$phase" == "Healthy" && "$stable" == "$hash" ]]; then
-        [[ "$want" == promoted ]] || die "the release was promoted, expected an abort"
-        break
-      fi
     fi
-    (( SECONDS - start < timeout )) || die "no outcome after ${timeout}s: $(state)"
+    (( SECONDS - start < timeout )) || die "no outcome after ${timeout}s: ${last:-the controller has not seen the change}"
     sleep 1
   done
-  elapsed=$((SECONDS - start))
-  printf '```\n\n' >> "$md"
 }
 
 # traffic <from> <to>: what the client got between two times (epoch seconds, both included).
@@ -130,8 +131,8 @@ traffic() {
 # in the page title.
 answered() {
   local run
-  for run in $(runs); do
-    kubectl -n "$ns" get "$run" -o jsonpath='{range .status.metricResults[0].measurements[*]}{.value}{"\n"}{end}'
+  for run in $(current_runs); do
+    kubectl -n "$ns" get analysisrun "$run" -o jsonpath='{range .status.metricResults[0].measurements[*]}{.value}{"\n"}{end}'
   done | grep -o '<title>[^<]*' | cut -c8-
 }
 
@@ -175,18 +176,19 @@ note "The change: the page message again, and \`PODINFO_UI_PATH=/srv/ui\`, a fol
 t1=$(date +%s)
 set_env '[{"name":"PODINFO_UI_MESSAGE","value":"prod, release 2"},{"name":"PODINFO_UI_PATH","value":"/srv/ui"}]'
 watch aborted "$release1"
-aborted_in=$elapsed traffic2=$(traffic "$t1" "$(date +%s)")
+abort_at=$aborted_at gone_at=$elapsed traffic2=$(traffic "$t1" "$(date +%s)")
 [[ "$(ro '{.status.stableRS}')" == "$release1" ]] || die "after the abort, the stable version is not release 1"
-note "Aborted ${aborted_in} s after the change. What the client got meanwhile: ${traffic2}." \
-  "Release 1 kept serving throughout; only the one pod of release 2 answered 500, while it existed."
+note "Aborted ${abort_at} s after the change; the pod of release 2 was gone ${gone_at} s after it. What the client" \
+  "got meanwhile: ${traffic2}. Release 1 kept serving throughout; only the one pod of release 2 answered 500, while" \
+  "it existed."
 shown "kubectl -n prod get rollout podinfo -o jsonpath='{.status.message}'"
-shown "kubectl -n prod get $(runs | tr '\n' ' ')-o custom-columns='RUN:.metadata.name,PHASE:.status.phase,MEASUREMENTS:.status.metricResults[0].measurements[*].phase'"
-shown "kubectl -n prod get $(runs | tail -1) -o jsonpath='{.status.message}'"
+shown "kubectl -n prod get analysisrun $(current_runs | tr '\n' ' ')-o custom-columns='RUN:.metadata.name,PHASE:.status.phase,MEASUREMENTS:.status.metricResults[0].measurements[*].phase'"
+shown "kubectl -n prod get analysisrun $(current_runs | tail -1) -o jsonpath='{.status.message}'"
 shown "kubectl -n prod get pods -L rollouts-pod-template-hash"
 shown "kubectl -n argocd get application podinfo-prod -o jsonpath='{.status.sync.status}/{.status.health.status}'"
 note "Argo CD shows prod Degraded: the Rollout still asks for release 2, which it refused to roll out. When the bad" \
-  "release came from Git, the fix is a \`git revert\` of that commit and a sync (see the runbook); here the" \
-  "change was made directly, so syncing prod to Git is enough."
+  "release came from Git, the fix is a \`git revert\` of that commit and a sync: docs/revert-demo.md shows it once." \
+  "Here the change was made directly, so syncing prod to Git is enough."
 
 heading "Back to Git: make sync-prod"
 note "Git still declares the original page message. Syncing prod applies it: a third release, through the same steps."
@@ -213,7 +215,7 @@ shown "kubectl -n argocd get application podinfo-prod -o jsonpath='{.status.sync
     "| Release | Outcome, with no one approving a step | Time from the change | What the client got |" \
     "|---|---|---|---|" \
     "| 1: new page message | promoted | ${promoted_in} s | ${traffic1} |" \
-    "| 2: page folder missing | aborted; release 1 kept serving | ${aborted_in} s | ${traffic2} |" \
+    "| 2: page folder missing | aborted; release 1 kept serving | aborted at ${abort_at} s, its pod gone at ${gone_at} s | ${traffic2} |" \
     "| back to Git (make sync-prod) | promoted | ${elapsed} s | ${traffic3} |"
   cat "$md"
 } > "$out"
