@@ -27,6 +27,10 @@ app_state() {
   kubectl -n argocd get application "$1" -o jsonpath='{.status.sync.status}/{.status.health.status}' 2>/dev/null || true
 }
 
+# system_namespaces <file>: the system namespaces the policies skip, as written in the list on the line after the
+# kubernetes.io/metadata.name key (policies/kyverno/base/kustomization.yaml, apps/kyverno.yaml).
+system_namespaces() { grep -A2 'key: kubernetes.io/metadata.name' "$1" | sed -nE 's/^ +values: \[(.*)\]$/\1/p' || true; }
+
 # wait_app <application> <sync>/<health> <timeout seconds> [check]: waits until the application reaches that state.
 # check, a function given the application's name, runs on every try; whatever it prints ends the wait as a failure.
 wait_app() {

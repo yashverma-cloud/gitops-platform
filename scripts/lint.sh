@@ -21,8 +21,6 @@ pin terraform/.tflint.hcl "^ +version += \"${TFLINT_RULESET_AWS_VERSION//./\\.}\
 echo "    ok"
 
 log "the policies and Kyverno's webhooks skip the same system namespaces"
-# system_namespaces <file>: the list on the line after the kubernetes.io/metadata.name key, as written.
-system_namespaces() { grep -A2 'key: kubernetes.io/metadata.name' "$1" | sed -nE 's/^ +values: \[(.*)\]$/\1/p'; }
 policy_list=$(system_namespaces policies/kyverno/base/kustomization.yaml)
 webhook_list=$(system_namespaces apps/kyverno.yaml)
 [[ -n "$policy_list" && "$policy_list" == "$webhook_list" ]] \

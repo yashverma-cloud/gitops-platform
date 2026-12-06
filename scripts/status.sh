@@ -37,3 +37,12 @@ for env in dev prod; do
     kubectl -n "$ns" get policyreports 2>/dev/null | sed 's/^/    /' || true
   done
 done
+
+# A namespace with no env label is under prod's rules unless it is a system one.
+system=" $(system_namespaces policies/kyverno/base/kustomization.yaml | tr -d ' ' | tr ',' ' ') "
+unlabelled=""
+for ns in $(kubectl get namespaces -l '!gitops-platform/env' -o jsonpath='{.items[*].metadata.name}'); do
+  [[ "$system" == *" $ns "* ]] || unlabelled+=" $ns"
+done
+log "namespaces with no env label, under prod's rules"
+echo "   ${unlabelled:- none}"
