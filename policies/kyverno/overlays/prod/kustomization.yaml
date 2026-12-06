@@ -1,5 +1,7 @@
-# prod: the same five policies in Enforce mode. The API server refuses a violating resource and returns the policy's
-# message. If Kyverno is down, changes to prod wait until it is back (failurePolicy Fail).
+# prod: the same five policies in Enforce mode, for every namespace that is not labelled gitops-platform/env: dev. That
+# includes a namespace with no env label at all: forgetting the label cannot switch prod's rules off. The API server
+# refuses a violating resource and returns the policy's message. If Kyverno is down, changes to these namespaces wait
+# until it is back (failurePolicy Fail).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -11,10 +13,11 @@ patches:
       kind: ValidatingPolicy
     patch: |-
       - op: add
-        path: /spec/matchConstraints/namespaceSelector
+        path: /spec/matchConstraints/namespaceSelector/matchExpressions/-
         value:
-          matchLabels:
-            kubernetes.io/metadata.name: prod
+          key: gitops-platform/env
+          operator: NotIn
+          values: [dev]
       - op: replace
         path: /spec/validationActions
         value: [Deny]

@@ -26,12 +26,14 @@ spec:
         config:
           preserve: false  # Kyverno's guidance for Argo CD: preserve adds a post-delete hook that keeps the app OutOfSync
           webhooks:
-            # Kyverno's webhooks never see kube-system or argocd, so Kyverno being down can never stop Argo CD.
+            # Kyverno's webhooks never see the system namespaces, the same list the policies skip
+            # (policies/kyverno/base/kustomization.yaml; scripts/lint.sh checks they match). So Kyverno being down
+            # can never stop Kubernetes, Argo CD, Argo Rollouts or Kyverno itself from replacing their own pods.
             namespaceSelector:
               matchExpressions:
                 - key: kubernetes.io/metadata.name
                   operator: NotIn
-                  values: [kube-system, argocd]
+                  values: [kube-system, kube-public, kube-node-lease, argocd, kyverno, argo-rollouts, local-path-storage]
         # One replica each on a laptop; a production cluster runs three admission controllers.
         admissionController:
           replicas: 1
@@ -45,6 +47,9 @@ spec:
               extraResources:
                 - apiGroups: [""]
                   resources: [pods/ephemeralcontainers]
+                # The policies also check Argo Rollouts' Rollouts, in the background scans as at admission.
+                - apiGroups: [argoproj.io]
+                  resources: [rollouts]
         # Not needed for validating policies (they serve generate, mutate-existing and cleanup policies); leaving
         # them out saves memory on a 4 GB laptop.
         backgroundController:

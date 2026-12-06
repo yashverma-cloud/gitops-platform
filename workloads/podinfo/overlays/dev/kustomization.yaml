@@ -1,9 +1,11 @@
-# dev: one replica.
+# dev: one replica, a plain Deployment. Every merge reaches dev within minutes and needs no canary: a canary of one pod
+# is all or nothing, and dev is where a change is meant to be tried. prod runs the same pod template as a canary.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: dev
 resources:
   - ../../base
+  - namespace.yaml
 replicas:
   - name: podinfo
     count: 1

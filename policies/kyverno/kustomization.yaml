@@ -1,5 +1,9 @@
 # What Argo CD deploys (apps/kyverno-policies.yaml): the dev and the prod policy sets. tests/ holds the
 # `kyverno test` cases and is not deployed.
+#
+# On this one kind cluster, dev and prod are namespaces standing in for two clusters, told apart by the
+# gitops-platform/env label. In a real setup each environment is its own cluster, whose Argo CD applies one overlay
+# from this same repo: the policies then cover every non-system namespace of that cluster, and the label is not needed.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

@@ -1,0 +1,115 @@
+# The deployed policy sets (kustomize build policies/kyverno, which scripts/policy-check.sh writes next to this file
+# in .cache/) against one bad Deployment in each of six namespaces. Every dev policy fails it in the two dev
+# namespaces and skips the others; every prod policy fails it in the two prod namespaces and in new-team, which has no
+# env label, and skips the rest. Neither set touches kube-system. Adding a namespace needs no policy edit: its label
+# decides.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: policy-scope
+policies:
+  - policies.yaml
+resources:
+  - resources.yaml
+variables: values.yaml
+results:
+  - policy: disallow-latest-tag-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev]
+    result: fail
+  - policy: disallow-latest-tag-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team, bad-in-kube-system]
+    result: skip
+  - policy: disallow-latest-tag-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team]
+    result: fail
+  - policy: disallow-latest-tag-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev, bad-in-kube-system]
+    result: skip
+  - policy: require-requests-limits-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev]
+    result: fail
+  - policy: require-requests-limits-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team, bad-in-kube-system]
+    result: skip
+  - policy: require-requests-limits-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team]
+    result: fail
+  - policy: require-requests-limits-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev, bad-in-kube-system]
+    result: skip
+  - policy: disallow-privileged-host-path-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev]
+    result: fail
+  - policy: disallow-privileged-host-path-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team, bad-in-kube-system]
+    result: skip
+  - policy: disallow-privileged-host-path-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team]
+    result: fail
+  - policy: disallow-privileged-host-path-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev, bad-in-kube-system]
+    result: skip
+  - policy: require-labels-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev]
+    result: fail
+  - policy: require-labels-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team, bad-in-kube-system]
+    result: skip
+  - policy: require-labels-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team]
+    result: fail
+  - policy: require-labels-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev, bad-in-kube-system]
+    result: skip
+  - policy: require-run-as-non-root-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev]
+    result: fail
+  - policy: require-run-as-non-root-dev
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team, bad-in-kube-system]
+    result: skip
+  - policy: require-run-as-non-root-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-prod, bad-in-whoami-prod, bad-in-new-team]
+    result: fail
+  - policy: require-run-as-non-root-prod
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [bad-in-dev, bad-in-whoami-dev, bad-in-kube-system]
+    result: skip

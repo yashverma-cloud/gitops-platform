@@ -1,0 +1,20 @@
+# The namespaces' labels, which the Kyverno CLI cannot read from the resources. kubernetes.io/metadata.name is the
+# label the API server puts on every namespace.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Values
+metadata:
+  name: values
+namespaceSelector:
+  - name: dev
+    labels: {kubernetes.io/metadata.name: dev, gitops-platform/env: dev}
+  - name: whoami-dev
+    labels: {kubernetes.io/metadata.name: whoami-dev, gitops-platform/env: dev}
+  - name: prod
+    labels: {kubernetes.io/metadata.name: prod, gitops-platform/env: prod}
+  - name: whoami-prod
+    labels: {kubernetes.io/metadata.name: whoami-prod, gitops-platform/env: prod}
+  # A namespace someone created without an env label: prod's rules apply.
+  - name: new-team
+    labels: {kubernetes.io/metadata.name: new-team}
+  - name: kube-system
+    labels: {kubernetes.io/metadata.name: kube-system}
