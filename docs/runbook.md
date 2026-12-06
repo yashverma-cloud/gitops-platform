@@ -37,9 +37,9 @@ make status
      Healthy.
 
   It is safe to run again: an existing cluster is kept and the rest is re-applied. From an empty cluster it took
-  365 to 385 s in three runs, with the kind node image already downloaded (162 s before Kyverno); pulling the Argo CD
-  image alone took about 95 s. Kyverno was Healthy 145 to 161 s after the root app, with all ten policies ready at the same moment. Every new cluster pulls the
-  Argo CD, Kyverno and podinfo images again.
+  420 and 465 s in two runs, with the kind node image already downloaded. Most of that is Kyverno: Healthy 238 and
+  271 s after the root app; the policies, Argo Rollouts and dev were Healthy by then. Every new cluster pulls the
+  Argo CD, Kyverno, Argo Rollouts, podinfo and whoami images again.
 - The root app is the one thing Argo CD does not manage from Git: `make up` applies `bootstrap/root-app.yaml`. After
   changing that file, run `make up` again.
 - `make sync-prod` syncs `podinfo-prod`, then `whoami-prod`, each to the commit Argo CD last compared, and waits for
@@ -91,7 +91,7 @@ prod's podinfo is an Argo Rollouts canary: `workloads/podinfo/overlays/prod/roll
 3. Three new pods and three old (set weight 50), and the same analysis again.
 4. Promoted: the new version gets all five pods and becomes the stable one.
 
-A good release takes about 90 s. To watch one: `make status`, or
+A good release takes 80 to 95 s. To watch one: `make status`, or
 
 ```sh
 kubectl -n prod get rollout podinfo -w

@@ -157,11 +157,17 @@ releases with automatic analysis, and the policies widened to every namespace.
 
 ## Results (step 3, measured 6 Dec 2026 on the same laptop)
 
-- Canary demo (docs/canary-demo.md): the good release was promoted 91 s after the change, both analyses passing; a
-  client loading the page twice a second got 124 answers, all 200. The bad release (pods Ready, `/readyz` 200, page
-  500) was aborted 28 s after the change, after three errors in a row, and its one pod was gone at 33 s; the client
-  got 2 errors in 44 requests, all from that pod, and the previous version kept the other four pods throughout.
-  Syncing prod back to Git ran a third canary: promoted in 95 s, no errors.
+- From an empty cluster: `make up` 420 s with the kind node image already downloaded (root Synced 29 s after it was
+  applied, Kyverno Healthy 238 s after that; the policies, Argo Rollouts and both dev apps were Healthy by then).
+  `make sync-prod` 45 s for both prod apps; on a first sync the Rollout skips its steps, as there is no previous
+  version to protect. `make status`: all 8 apps Synced and Healthy, 10 policies ready, every policy report in all
+  four namespaces 5 pass, 0 fail, the Rollout's own report included. `make down` 15 s.
+- Canary demo (docs/canary-demo.md): the good release was promoted 80 s after the change, both analyses passing; a
+  client loading the page twice a second got 108 answers, all 200. The bad release (pods Ready, `/readyz` 200, page
+  500) was aborted 30 s after the change, after three errors in a row, and its one pod was gone at 34 s; the client
+  got 11 errors in 43 requests, all from that pod, and the previous version kept the other four pods throughout.
+  Syncing prod back to Git ran a third canary: promoted in 93 s, no errors. Earlier runs: 87 and 91 s to promote,
+  28 and 30 s to abort.
 - Every analysis request of the good release reached a pod of the new version (12 of 12), checked by the demo.
 - Revert demo (docs/revert-demo.md): `make sync-prod` to a bad commit stopped 44 s after it started, with the abort
   reason; the revert then synced both prod apps in 15 s, with no canary steps and no pod replaced, because its pod
@@ -173,9 +179,11 @@ releases with automatic analysis, and the policies widened to every namespace.
   edited for any of it.
 - `make policy-check`: 36 `kyverno test` results, 60 scope results, 10 and 10 passes for the deployed sets, 28
   Conftest unit tests, Conftest over the rendered manifests (72 dev, 117 prod, 1 combined), Checkov 362 passed and
-  0 failed on the manifests, 75 passed and 3 skipped on `terraform/`. 77 s with the cluster running.
+  0 failed on the manifests, 75 passed and 3 skipped on `terraform/`. 77 s with the cluster running. CI on the
+  branch, the same checks: validate 17 s, policy 47 s, terraform 47 s.
 - Resource use: about 2.6 GiB for the three nodes with Argo CD, Kyverno, Argo Rollouts, two apps in each environment
-  and 5 prod podinfo pods (`docker stats`: control plane 1.43 GiB, workers 692 MiB and 485 MiB), up from 2.2 GiB.
+  and 5 prod podinfo pods (`docker stats` after the canary demo: control plane 1.50 GiB, workers 679 MiB and
+  459 MiB), up from 2.2 GiB.
 
 ## Found along the way
 
@@ -233,7 +241,7 @@ releases with automatic analysis, and the policies widened to every namespace.
 - One kind cluster: dev and prod are namespaces told apart by a label. A real setup runs one cluster per
   environment, each with its own Argo CD applying one overlay of this repo.
 - The canary weighs pods, not requests: 20 percent is one pod of five, and while a bad pod exists about one request
-  in five reaches it (2 in 44 in the demo, while it lived). Finer steps need traffic routing (an ingress controller or
+  in five reaches it (11 of 43 in the demo, while it lived). Finer steps need traffic routing (an ingress controller or
   a mesh), and so does keeping users off the canary until it has passed a first check.
 - The analysis checks one page's status code, six times. A real one reads error rates and latency from metrics over
   far more requests, and compares the new version with the stable one.

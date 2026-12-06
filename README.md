@@ -91,7 +91,7 @@ is meant to be tried, minutes after the merge.
 
 | Demo | Result |
 |---|---|
-| [canary-demo.md](docs/canary-demo.md): a good release, a bad one, then back to Git | the good one promoted after 91 s with two checks passed; the bad one aborted 28 s after the change, its pod gone at 33 s, the previous version serving throughout. A client loading the page twice a second saw no errors on the good releases and 7 errors in 57 requests on the bad one, all from its one pod. |
+| [canary-demo.md](docs/canary-demo.md): a good release, a bad one, then back to Git | the good one promoted 80 s after the change, with two checks passed; the bad one aborted 30 s after the change, its pod gone at 34 s, the previous version serving throughout. A client loading the page twice a second saw no errors on the good releases and 11 errors in 43 requests on the bad one, all from its one pod. |
 | [revert-demo.md](docs/revert-demo.md): a bad commit, then its revert | `make sync-prod` to the bad commit stopped after 44 s with the abort; the revert synced both prod apps in 15 s, with no canary steps and no pod replaced |
 
 ## Policy guardrails
