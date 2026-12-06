@@ -34,19 +34,21 @@ echo "    ok"
 
 # kubeconform knows the built-in kinds; for Rollout and AnalysisTemplate it needs schemas, made from the CRDs of the
 # pinned Argo Rollouts release (each file checked against its sha256) by scripts/crd-schemas.py.
+# The downloads are cached and checked on every run; the schemas are made again on every run, so that a change to the
+# script counts at once, as it does in CI.
+log "JSON schemas for the Argo Rollouts kinds, from the $ARGO_ROLLOUTS_VERSION CRDs"
 crds=".cache/kubeconform/crds/$ARGO_ROLLOUTS_VERSION"
-if [[ ! -f "$crds/.complete" ]]; then
-  log "JSON schemas for the Argo Rollouts kinds, from the $ARGO_ROLLOUTS_VERSION CRDs"
-  rm -rf "$crds" && mkdir -p "$crds"
-  for crd in "rollout:$ARGO_ROLLOUTS_ROLLOUT_CRD_SHA256" "analysis-template:$ARGO_ROLLOUTS_ANALYSISTEMPLATE_CRD_SHA256"; do
-    curl -fsSL --retry 3 -o "$crds/${crd%%:*}-crd.yaml" \
-      "https://raw.githubusercontent.com/argoproj/argo-rollouts/$ARGO_ROLLOUTS_VERSION/manifests/crds/${crd%%:*}-crd.yaml"
-    echo "${crd#*:}  $crds/${crd%%:*}-crd.yaml" | sha256sum --check --quiet - \
-      || die "sha256 mismatch for the $ARGO_ROLLOUTS_VERSION ${crd%%:*} CRD"
-  done
-  .venv/bin/python scripts/crd-schemas.py "$crds" "$crds"/*-crd.yaml
-  touch "$crds/.complete"
-fi
+mkdir -p "$crds"
+for crd in "rollout:$ARGO_ROLLOUTS_ROLLOUT_CRD_SHA256" "analysis-template:$ARGO_ROLLOUTS_ANALYSISTEMPLATE_CRD_SHA256"; do
+  file="$crds/${crd%%:*}-crd.yaml"
+  [[ -f "$file" ]] || curl -fsSL --retry 3 -o "$file" \
+    "https://raw.githubusercontent.com/argoproj/argo-rollouts/$ARGO_ROLLOUTS_VERSION/manifests/crds/${crd%%:*}-crd.yaml"
+  echo "${crd#*:}  $file" | sha256sum --check --quiet - \
+    || { rm -f "$file"; die "sha256 mismatch for the $ARGO_ROLLOUTS_VERSION ${crd%%:*} CRD"; }
+done
+rm -rf "$crds/schemas"
+.venv/bin/python scripts/crd-schemas.py "$crds/schemas" "$crds"/*-crd.yaml
+echo "    ok"
 
 for overlay in workloads/*/overlays/*/; do
   overlay=${overlay%/}
@@ -54,5 +56,5 @@ for overlay in workloads/*/overlays/*/; do
   # The CRD schemas first: kubeconform looks a kind up in each location in turn.
   kustomize build "$overlay" \
     | kubeconform -strict -summary -cache .cache/kubeconform -kubernetes-version "$KUBERNETES_VERSION" \
-      -schema-location "$crds/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -schema-location default -
+      -schema-location "$crds/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" -schema-location default -
 done
