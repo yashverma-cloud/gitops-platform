@@ -34,10 +34,13 @@ spec:
         operations: [CREATE, UPDATE]
         resources: [jobs, cronjobs]
   variables:
-    # The labels the pods get: a Pod's own, a controller's pod template, or a CronJob's job template.
+    # The labels the pods get: a Pod's own, a controller's pod template, or a CronJob's job template. A template
+    # without metadata has no labels; the controller's own labels do not count, its pods would not carry them.
     - name: podMetadata
       expression: >-
-        object.spec.?jobTemplate.?spec.?template.?metadata.orValue(object.spec.?template.?metadata.orValue(object.metadata))
+        object.kind == 'Pod' ? object.metadata :
+        object.kind == 'CronJob' ? object.spec.jobTemplate.spec.template.?metadata.orValue({}) :
+        object.spec.template.?metadata.orValue({})
     - name: missing
       expression: >-
         ['app.kubernetes.io/name', 'owner'].filter(l, variables.podMetadata.?labels[?l].orValue('') == '')

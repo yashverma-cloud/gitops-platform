@@ -77,3 +77,20 @@ spec:
       containers:
         - name: web
           image: nginx:1.27.3
+---
+# Fail: a CronJob labelled on itself, with no labels on the pods its jobs create.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: labels-on-cronjob-only
+  labels: {app.kubernetes.io/name: report, owner: team-data}
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: report
+              image: busybox:1.37.0

@@ -22,3 +22,8 @@ results:
     kind: Deployment
     resources: [no-owner, owner-on-deployment-only, empty-owner]
     result: fail
+  - policy: require-labels
+    isValidatingPolicy: true
+    kind: CronJob
+    resources: [labels-on-cronjob-only]
+    result: fail
