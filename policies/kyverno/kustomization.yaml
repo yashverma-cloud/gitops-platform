@@ -1,0 +1,7 @@
+# What Argo CD deploys (apps/kyverno-policies.yaml): the dev and the prod policy sets. tests/ holds the
+# `kyverno test` cases and is not deployed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - overlays/dev
+  - overlays/prod

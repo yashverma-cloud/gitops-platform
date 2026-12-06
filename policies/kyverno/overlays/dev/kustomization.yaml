@@ -1,0 +1,23 @@
+# dev: the five policies in Audit mode. A violation is let through, returned to kubectl as a warning and recorded in
+# a policy report. If Kyverno is down, dev keeps deploying (failurePolicy Ignore).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+nameSuffix: -dev
+patches:
+  - target:
+      group: policies.kyverno.io
+      kind: ValidatingPolicy
+    patch: |-
+      - op: add
+        path: /spec/matchConstraints/namespaceSelector
+        value:
+          matchLabels:
+            kubernetes.io/metadata.name: dev
+      - op: replace
+        path: /spec/validationActions
+        value: [Audit, Warn]
+      - op: add
+        path: /spec/failurePolicy
+        value: Ignore

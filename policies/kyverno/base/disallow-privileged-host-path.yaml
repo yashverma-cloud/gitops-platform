@@ -1,0 +1,62 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: disallow-privileged-host-path
+  annotations:
+    policies.kyverno.io/title: Disallow privileged containers and hostPath volumes
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      A privileged container, or one that mounts a hostPath volume, can read and change the node itself: one
+      compromised pod becomes a compromised node. Neither is allowed.
+spec:
+  # Audit here; the dev and prod overlays set the namespace and the action.
+  validationActions: [Audit]
+  evaluation:
+    background:
+      enabled: true
+  # Pods, and the controllers that create them: a bad Deployment is refused when it is applied, not later when its
+  # ReplicaSet tries to create pods.
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [pods/ephemeralcontainers]  # kubectl debug
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  variables:
+    # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
+    - name: podSpec
+      expression: >-
+        object.spec.?jobTemplate.?spec.?template.?spec.orValue(object.spec.?template.?spec.orValue(object.spec))
+    - name: containers
+      expression: >-
+        variables.podSpec.containers + variables.podSpec.?initContainers.orValue([]) +
+        variables.podSpec.?ephemeralContainers.orValue([])
+    - name: privileged
+      expression: variables.containers.filter(c, c.?securityContext.?privileged.orValue(false)).map(c, c.name)
+    - name: hostPathVolumes
+      expression: variables.podSpec.?volumes.orValue([]).filter(v, has(v.hostPath)).map(v, v.name)
+  validations:
+    - expression: size(variables.privileged) == 0
+      messageExpression: >-
+        'Remove securityContext.privileged: true from container(s) ' + variables.privileged.join(', ') + '. If a
+        container needs one specific kernel capability, add only that one under securityContext.capabilities.add.'
+      message: Privileged containers are not allowed; remove securityContext.privileged.
+    - expression: size(variables.hostPathVolumes) == 0
+      messageExpression: >-
+        'Replace the hostPath volume(s) ' + variables.hostPathVolumes.join(', ') + ' with an emptyDir, configMap,
+        secret or persistentVolumeClaim volume.'
+      message: hostPath volumes are not allowed; use an emptyDir, configMap, secret or persistentVolumeClaim volume.

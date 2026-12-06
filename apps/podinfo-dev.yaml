@@ -5,6 +5,8 @@ kind: Application
 metadata:
   name: podinfo-dev
   namespace: argocd
+  labels:
+    gitops-platform/source: this-repo  # follows REVISION in a branch preview (scripts/bootstrap.sh)
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:

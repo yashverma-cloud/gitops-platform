@@ -1,0 +1,19 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: disallow-privileged-host-path
+policies:
+  - ../../base/disallow-privileged-host-path.yaml
+resources:
+  - resources.yaml
+results:
+  - policy: disallow-privileged-host-path
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [unprivileged-empty-dir]
+    result: pass
+  - policy: disallow-privileged-host-path
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [privileged, host-path, privileged-init-container]
+    result: fail

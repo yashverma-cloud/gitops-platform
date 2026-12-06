@@ -1,0 +1,70 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-run-as-non-root
+  annotations:
+    policies.kyverno.io/title: Require containers to run as non-root
+    policies.kyverno.io/category: Pod Security
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      A process that runs as root in a container is one kernel or runtime bug away from root on the node. Every
+      container must run with runAsNonRoot set to true, directly or through the pod's securityContext, and no
+      runAsUser may be 0.
+spec:
+  # Audit here; the dev and prod overlays set the namespace and the action.
+  validationActions: [Audit]
+  evaluation:
+    background:
+      enabled: true
+  # Pods, and the controllers that create them: a bad Deployment is refused when it is applied, not later when its
+  # ReplicaSet tries to create pods.
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [pods/ephemeralcontainers]  # kubectl debug
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  variables:
+    # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
+    - name: podSpec
+      expression: >-
+        object.spec.?jobTemplate.?spec.?template.?spec.orValue(object.spec.?template.?spec.orValue(object.spec))
+    - name: containers
+      expression: >-
+        variables.podSpec.containers + variables.podSpec.?initContainers.orValue([]) +
+        variables.podSpec.?ephemeralContainers.orValue([])
+    # A container inherits runAsNonRoot from the pod unless it sets its own; the pod may not set it to false.
+    - name: mayRunAsRoot
+      expression: >-
+        (variables.podSpec.?securityContext.?runAsNonRoot.orValue(true) ? [] : ['the pod']) +
+        variables.containers.filter(c, !c.?securityContext.?runAsNonRoot.orValue(
+        variables.podSpec.?securityContext.?runAsNonRoot.orValue(false))).map(c, 'container ' + c.name)
+    - name: uidZero
+      expression: >-
+        (variables.podSpec.?securityContext.?runAsUser.orValue(1) == 0 ? ['the pod'] : []) +
+        variables.containers.filter(c, c.?securityContext.?runAsUser.orValue(1) == 0).map(c, 'container ' + c.name)
+  validations:
+    - expression: size(variables.mayRunAsRoot) == 0
+      messageExpression: >-
+        'Set securityContext.runAsNonRoot: true for ' + variables.mayRunAsRoot.join(', ') + ' (set once in the
+        pod securityContext, it covers every container), and run the image as a non-root user: USER in the
+        Dockerfile, or securityContext.runAsUser above 0.'
+      message: Every container needs securityContext.runAsNonRoot set to true, on the container or on the pod.
+    - expression: size(variables.uidZero) == 0
+      messageExpression: >-
+        'runAsUser 0 is root. Set a non-zero UID, or remove runAsUser to use the image user, for ' +
+        variables.uidZero.join(', ') + '.'
+      message: securityContext.runAsUser must not be 0 (root).

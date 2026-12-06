@@ -1,0 +1,63 @@
+# Kyverno, the admission controller that enforces policies/kyverno. Installed from the upstream Helm chart at the
+# version pinned in versions.env (KYVERNO_CHART_VERSION; scripts/lint.sh fails if they differ). It reads a Helm
+# repository, not this repo, so a branch preview (make up REVISION=...) leaves it alone: no source label.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno
+  namespace: argocd
+  annotations:
+    # Created before the policies and the workloads. Argo CD does not wait for Kyverno to be healthy before the next
+    # wave, so kyverno-policies retries until the Kyverno CRDs exist.
+    argocd.argoproj.io/sync-wave: "-2"
+    # Kyverno's guidance for Argo CD: compare on the server, so fields filled in by admission webhooks are not drift.
+    argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://kyverno.github.io/kyverno/
+    chart: kyverno
+    targetRevision: 3.10.0  # Kyverno v1.20.0
+    helm:
+      releaseName: kyverno
+      valuesObject:
+        config:
+          preserve: false  # Kyverno's guidance for Argo CD: preserve adds a post-delete hook that keeps the app OutOfSync
+          webhooks:
+            # Kyverno's webhooks never see kube-system or argocd, so Kyverno being down can never stop Argo CD.
+            namespaceSelector:
+              matchExpressions:
+                - key: kubernetes.io/metadata.name
+                  operator: NotIn
+                  values: [kube-system, argocd]
+        # One replica each on a laptop; a production cluster runs three admission controllers.
+        admissionController:
+          replicas: 1
+        # Background scans and policy reports: how dev's Audit mode records what it lets through.
+        reportsController:
+          replicas: 1
+          rbac:
+            clusterRole:
+              # Three policies also check kubectl debug containers (pods/ephemeralcontainers). Without read access
+              # to that subresource Kyverno marks them not ready for reporting, and Argo CD shows them Degraded.
+              extraResources:
+                - apiGroups: [""]
+                  resources: [pods/ephemeralcontainers]
+        # Not needed for validating policies (they serve generate, mutate-existing and cleanup policies); leaving
+        # them out saves memory on a 4 GB laptop.
+        backgroundController:
+          enabled: false
+        cleanupController:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true  # the Kyverno CRDs are too large for a client-side apply

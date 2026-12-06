@@ -1,0 +1,34 @@
+# The policies in policies/kyverno: Audit in dev, Enforce in prod. They sync on their own like dev, with selfHeal, so
+# a policy deleted or changed by hand in the cluster comes back from Git within seconds.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kyverno-policies
+  namespace: argocd
+  labels:
+    gitops-platform/source: this-repo  # follows REVISION in a branch preview (scripts/bootstrap.sh)
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:yashverma-cloud/gitops-platform.git
+    targetRevision: main
+    path: policies/kyverno
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true  # the CRDs come from the kyverno app, possibly a moment later
+    # On a new cluster the first sync can run before Kyverno is up; retry until it is.
+    retry:
+      limit: 10
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m

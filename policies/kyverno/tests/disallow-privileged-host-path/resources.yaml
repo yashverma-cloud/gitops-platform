@@ -1,0 +1,79 @@
+# Pass: privileged: false and an emptyDir volume.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unprivileged-empty-dir
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          securityContext:
+            privileged: false
+          volumeMounts:
+            - {name: cache, mountPath: /cache}
+      volumes:
+        - name: cache
+          emptyDir: {}
+---
+# Fail: a privileged container.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: privileged
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          securityContext:
+            privileged: true
+---
+# Fail: a hostPath volume.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: host-path
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27.3
+          volumeMounts:
+            - {name: node-logs, mountPath: /host/logs}
+      volumes:
+        - name: node-logs
+          hostPath:
+            path: /var/log
+---
+# Fail: the init container is privileged.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: privileged-init-container
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: web}
+    spec:
+      initContainers:
+        - name: sysctl
+          image: busybox:1.37.0
+          securityContext:
+            privileged: true
+      containers:
+        - name: web
+          image: nginx:1.27.3

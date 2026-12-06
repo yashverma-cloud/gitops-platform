@@ -9,12 +9,12 @@ export CLUSTER REVISION
 export PATH := $(CURDIR)/bin:$(PATH)
 export KUBECONFIG := $(CURDIR)/.kube/config
 
-.PHONY: help tools deploy-key up down status sync-prod drift-demo ui password lint clean
+.PHONY: help tools deploy-key up down status sync-prod drift-demo policy-demo ui password lint policy-check clean
 
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-11s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
 
-tools: ## Download the pinned kind, kubectl, kustomize, kubeconform and yamllint into ./bin
+tools: ## Download every pinned tool into ./bin (Python tools into ./.venv)
 	@scripts/tools.sh
 
 deploy-key: ## Create Argo CD's read-only deploy key for this repo (once per clone)
@@ -35,6 +35,10 @@ sync-prod: ## Sync prod by hand; prod never syncs on its own
 drift-demo: ## Scale dev by hand, watch Argo CD revert it, record docs/drift-demo.md
 	@scripts/drift-demo.sh
 
+policy-demo: ## Refuse a bad Deployment in prod, catch it with Conftest and Checkov, record docs/policy-demo.md
+	@scripts/tools.sh kubectl kustomize kyverno conftest checkov
+	@scripts/policy-demo.sh
+
 ui: ## Serve the Argo CD UI on https://localhost:8080 (user admin, password from make password)
 	@kubectl -n argocd port-forward svc/argocd-server 8080:443
 
@@ -44,6 +48,10 @@ password: ## Print the generated Argo CD admin password (it is never stored in G
 lint: ## Run the CI checks locally: yamllint, kustomize build, kubeconform
 	@scripts/tools.sh kustomize kubeconform yamllint
 	@scripts/lint.sh
+
+policy-check: ## Run the CI policy checks locally: kyverno test, Conftest, Checkov, Terraform (never planned)
+	@scripts/tools.sh kustomize kyverno conftest checkov terraform tflint
+	@scripts/policy-check.sh
 
 clean: down ## Delete the cluster, the downloaded tools and the caches (keeps the deploy key)
 	@rm -rf bin .cache .kube .venv

@@ -1,0 +1,16 @@
+# Only podinfo's HTTP port accepts connections; every other port on its pods is closed. Ingress only: podinfo makes
+# no outbound calls worth restricting here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: podinfo
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: podinfo
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: http

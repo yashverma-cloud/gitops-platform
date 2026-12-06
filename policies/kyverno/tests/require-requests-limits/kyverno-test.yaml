@@ -1,0 +1,19 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: require-requests-limits
+policies:
+  - ../../base/require-requests-limits.yaml
+resources:
+  - resources.yaml
+results:
+  - policy: require-requests-limits
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [requests-and-limits]
+    result: pass
+  - policy: require-requests-limits
+    isValidatingPolicy: true
+    kind: Deployment
+    resources: [no-limits, no-resources, init-container-without-limits]
+    result: fail

@@ -1,0 +1,57 @@
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-labels
+  annotations:
+    policies.kyverno.io/title: Require app and owner labels
+    policies.kyverno.io/category: Best Practices
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/subject: Pod
+    policies.kyverno.io/description: >-
+      Every pod must say what it is (app.kubernetes.io/name) and who owns it (owner), so that alerts, costs and
+      incidents reach the right team. For a Deployment, StatefulSet, DaemonSet, Job or CronJob the labels go on the
+      pod template.
+spec:
+  # Audit here; the dev and prod overlays set the namespace and the action.
+  validationActions: [Audit]
+  evaluation:
+    background:
+      enabled: true
+  # Pods, and the controllers that create them: a bad Deployment is refused when it is applied, not later when its
+  # ReplicaSet tries to create pods.
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments, statefulsets, daemonsets]
+      - apiGroups: [batch]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [jobs, cronjobs]
+  variables:
+    # The labels the pods get: a Pod's own, a controller's pod template, or a CronJob's job template. A template
+    # without metadata has no labels; the controller's own labels do not count, its pods would not carry them.
+    - name: podMetadata
+      expression: >-
+        object.kind == 'Pod' ? object.metadata :
+        object.kind == 'CronJob' ? object.spec.jobTemplate.spec.template.?metadata.orValue({}) :
+        object.spec.template.?metadata.orValue({})
+    - name: missing
+      expression: >-
+        ['app.kubernetes.io/name', 'owner'].filter(l, variables.podMetadata.?labels[?l].orValue('') == '')
+    - name: where
+      expression: >-
+        object.kind == 'Pod' ? 'metadata.labels' :
+        object.kind == 'CronJob' ? 'spec.jobTemplate.spec.template.metadata.labels' :
+        'spec.template.metadata.labels'
+  validations:
+    - expression: size(variables.missing) == 0
+      messageExpression: >-
+        'Add the label(s) ' + variables.missing.join(', ') + ' with a non-empty value to ' + variables.where +
+        ', for example app.kubernetes.io/name: podinfo and owner: platform-team.'
+      message: Pods need the labels app.kubernetes.io/name and owner, with non-empty values.
