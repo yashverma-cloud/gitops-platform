@@ -39,6 +39,12 @@ variable "public_access_cidrs" {
     condition     = !contains(var.public_access_cidrs, "0.0.0.0/0")
     error_message = "Name the networks that may reach the API; 0.0.0.0/0 opens it to the whole internet."
   }
+
+  # EKS reads an empty list as 0.0.0.0/0, so a public endpoint must name its networks.
+  validation {
+    condition     = !var.endpoint_public_access || length(var.public_access_cidrs) > 0
+    error_message = "With endpoint_public_access on, list the networks that may reach the API; an empty list means the whole internet."
+  }
 }
 
 variable "admin_principal_arns" {
