@@ -9,11 +9,13 @@ visibility is the owner's decision, made once every box below is ticked.
   `gitleaks git --log-opts=--all .` (gitleaks 8 or later). Expect no findings.
 - [ ] Argo CD's deploy key was never committed. `git check-ignore -v .secrets/` names the `.gitignore` rule, and
   `git log --all --oneline -- .secrets` prints nothing.
-- [ ] No private key or kubeconfig anywhere in the history: `git log --all -p | grep -c 'PRIVATE KEY'` prints 0, and
+- [ ] No private key or kubeconfig anywhere in the history:
+  `git log --all -p -- . ':!docs/publish-checklist.md' | grep -c 'PRIVATE KEY'` prints 0, and
   `git log --all --oneline -- .kube` prints nothing. The kind cluster's certificates live only in `./.kube`, which is
-  git-ignored.
-- [ ] No cloud credentials: `git log --all -p | grep -cE 'AKIA[0-9A-Z]{16}|aws_secret_access_key'` prints 0. The
-  Terraform code is never planned or applied, and CI has no credentials.
+  git-ignored. (This file is left out of the search because it names the patterns.)
+- [ ] No cloud credentials:
+  `git log --all -p -- . ':!docs/publish-checklist.md' | grep -cE 'AKIA[0-9A-Z]{16}|aws_secret_access_key'` prints 0.
+  The Terraform code is never planned or applied, and CI has no credentials.
 - [ ] The Argo CD admin password exists only in the cluster (`make password` reads it from there); no recorded demo
   output shows it.
 
@@ -23,8 +25,8 @@ visibility is the owner's decision, made once every box below is ticked.
   search the working tree and `git log --all --format=%B` for each name that must not appear.
 - [ ] Commit identities: `git log --all --format='%an <%ae>%n%cn <%ce>' | sort -u` shows only the identity meant to
   be public, for example a GitHub noreply address.
-- [ ] No local paths and no editor, assistant or local-notes files: `git ls-files` lists only project files, and a
-  search of the files and the history for home-folder paths and drive letters finds nothing.
+- [ ] No local paths and no editor or local-notes files: `git ls-files` lists only project files, and a search of
+  the files and the history for home-folder paths and drive letters finds nothing.
 - [ ] The recorded demos (`docs/*-demo.md`) hold only data from the local kind cluster: pod names, hashes, times.
 
 ## How readers run it
