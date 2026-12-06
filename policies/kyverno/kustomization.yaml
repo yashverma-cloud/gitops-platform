@@ -3,7 +3,9 @@
 #
 # On this one kind cluster, dev and prod are namespaces standing in for two clusters, told apart by the
 # gitops-platform/env label. In a real setup each environment is its own cluster, whose Argo CD applies one overlay
-# from this same repo: the policies then cover every non-system namespace of that cluster, and the label is not needed.
+# from this same repo. The label only tells the two sets apart on one cluster: prod's set already covers unlabelled
+# namespaces, and a dev cluster would drop the label from the dev overlay's selector. Either way, each cluster's set
+# covers every one of its namespaces except the system ones.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

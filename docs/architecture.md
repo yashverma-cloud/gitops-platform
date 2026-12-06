@@ -1,8 +1,8 @@
 # Architecture
 
-Three diagrams: what runs where, what happens to a change from pull request to production, and how the policies
-decide which rules apply to a namespace. The [README](../README.md) has the commands, and the
-[runbook](runbook.md) the day-to-day operations.
+Four diagrams: what runs where, what happens to a change from pull request to production, how the policies decide
+which rules apply to a namespace, and how the same repo maps to one cluster per environment. The
+[README](../README.md) has the commands, and the [runbook](runbook.md) the day-to-day operations.
 
 ## What runs where
 
@@ -89,6 +89,15 @@ flowchart LR
   env -->|prod, or no label| prodset["prod policy set<br/>Deny, fail closed"]
 ```
 
+- The rules are written once (base), and the overlays only choose where they apply and what they do: dev warns and
+  records, prod refuses.
+- A new namespace is covered the moment it exists, with no policy edit; its env label picks the set. A namespace with
+  no label gets prod's rules, so forgetting the label cannot switch them off.
+- The system list is kept in two places, the policies and Kyverno's webhook settings (`apps/kyverno.yaml`), and
+  `make lint` fails if they differ.
+
+## The same repo, one cluster per environment
+
 ```mermaid
 flowchart TB
   base["policies/kyverno/base<br/>the five rules"] --> devov["overlays/dev"]
@@ -107,12 +116,8 @@ flowchart TB
   prodov --> rprod
 ```
 
-- The rules are written once (base) and the overlays only choose where they apply and what they do: dev warns and
-  records, prod refuses.
-- A new namespace is covered the moment it exists, with no policy edit; its env label picks the set. A namespace with
-  no label gets prod's rules, so forgetting the label cannot switch them off.
-- On kind, dev and prod are namespaces standing in for two clusters, told apart by the label. In a real setup each
-  cluster's Argo CD applies one overlay from this same repo, and every non-system namespace of that cluster is
-  covered without the label.
-- The system list is kept in two places, the policies and Kyverno's webhook settings (`apps/kyverno.yaml`), and
-  `make lint` fails if they differ.
+- On kind, dev and prod are namespaces standing in for two clusters, told apart by the label.
+- In a real setup each cluster's Argo CD applies one overlay from this same repo: the dev cluster's applies
+  `overlays/dev`, the prod cluster's `overlays/prod`.
+- The label is then no longer needed: prod's set already covers unlabelled namespaces, and a dev cluster would drop
+  the label from the dev overlay's selector.
