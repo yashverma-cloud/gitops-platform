@@ -28,3 +28,8 @@ results:
     kind: Rollout
     resources: [bad-rollout]
     result: fail
+  - policy: disallow-privileged-host-path
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [workloadref-rollout]
+    result: skip

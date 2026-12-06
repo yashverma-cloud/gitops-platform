@@ -28,3 +28,8 @@ results:
     kind: Rollout
     resources: [bad-rollout]
     result: fail
+  - policy: require-run-as-non-root
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [workloadref-rollout]
+    result: skip

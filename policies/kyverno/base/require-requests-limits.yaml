@@ -37,6 +37,11 @@ spec:
         apiVersions: [v1alpha1]
         operations: [CREATE, UPDATE]
         resources: [rollouts]
+  # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: the Deployment it points at
+  # is checked, as a Deployment. Without this, the Rollout would fail to evaluate, and prod would refuse it.
+  matchConditions:
+    - name: rollout-has-own-pod-template
+      expression: "!(object.kind == 'Rollout' && has(object.spec.workloadRef))"
   variables:
     # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
     - name: podSpec

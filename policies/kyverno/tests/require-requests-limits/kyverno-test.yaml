@@ -28,3 +28,8 @@ results:
     kind: Rollout
     resources: [bad-rollout]
     result: fail
+  - policy: require-requests-limits
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [workloadref-rollout]
+    result: skip

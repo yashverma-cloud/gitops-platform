@@ -38,3 +38,8 @@ results:
     kind: Rollout
     resources: [bad-rollout]
     result: fail
+  - policy: require-labels
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [workloadref-rollout]
+    result: skip

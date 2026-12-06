@@ -43,8 +43,11 @@ kyverno_test() {
   local folder=$1 out ok excluded other declared_skip declared_evaluated
   out=$(kyverno test "$folder" --require-tests --detailed-results --remove-color 2>&1) \
     || { echo "$out"; die "kyverno test failed: $folder"; }
-  ok=$(awk -F'│' 'NF > 8 && $2 ~ /^ *[0-9]+ *$/ && $7 ~ /^ *Ok *$/' <<< "$out" | wc -l)
-  excluded=$(awk -F'│' 'NF > 8 && $2 ~ /^ *[0-9]+ *$/ && $7 ~ /^ *Excluded *$/' <<< "$out" | wc -l)
+  # Evaluated: reason Ok. Skipped: outside the policy's namespaces (reason Excluded), or left out by one of its match
+  # conditions (reason Ok, message "skip").
+  ok=$(awk -F'│' 'NF > 8 && $2 ~ /^ *[0-9]+ *$/ && $7 ~ /^ *Ok *$/ && $8 !~ /^ *skip *$/' <<< "$out" | wc -l)
+  excluded=$(awk -F'│' 'NF > 8 && $2 ~ /^ *[0-9]+ *$/ &&
+    ($7 ~ /^ *Excluded *$/ || ($7 ~ /^ *Ok *$/ && $8 ~ /^ *skip *$/))' <<< "$out" | wc -l)
   other=$(awk -F'│' 'NF > 8 && $2 ~ /^ *[0-9]+ *$/ && $7 !~ /^ *(Ok|Excluded) *$/' <<< "$out")
   [[ -z "$other" ]] || { echo "$other"; die "kyverno test: unexpected results above"; }
   # Each results entry lists its resources on one line, followed by its result.

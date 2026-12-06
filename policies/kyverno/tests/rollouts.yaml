@@ -45,3 +45,20 @@ spec:
         - name: web
           image: ghcr.io/stefanprodan/podinfo:latest
           securityContext: {privileged: true}
+---
+# Skip, for every policy: a Rollout that points at a Deployment (workloadRef) has no pod template of its own. The
+# Deployment it points at is checked as a Deployment.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: workloadref-rollout
+spec:
+  replicas: 5
+  selector: {matchLabels: {app.kubernetes.io/name: web}}
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: web
+  strategy:
+    canary:
+      steps: [{setWeight: 20}, {pause: {duration: 30s}}]
