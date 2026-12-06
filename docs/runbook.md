@@ -36,8 +36,8 @@ make status
      the policies and dev are Synced and Healthy.
 
   It is safe to run again: an existing cluster is kept and the rest is re-applied. From an empty cluster it took
-  385 s with the kind node image already downloaded (162 s before Kyverno); pulling the Argo CD image alone took
-  about 95 s. Kyverno was Healthy 145 s after the root app, with all ten policies ready at the same moment. Every new cluster pulls the
+  365 to 385 s in three runs, with the kind node image already downloaded (162 s before Kyverno); pulling the Argo CD
+  image alone took about 95 s. Kyverno was Healthy 145 to 161 s after the root app, with all ten policies ready at the same moment. Every new cluster pulls the
   Argo CD, Kyverno and podinfo images again.
 - The root app is the one thing Argo CD does not manage from Git: `make up` applies `bootstrap/root-app.yaml`. After
   changing that file, run `make up` again.

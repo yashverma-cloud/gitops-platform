@@ -94,10 +94,11 @@ its own sections.
 - Checkov on the workload before the fixes: 174 passed, 6 failed (three checks in each environment: service account
   token, UID below 10000, no NetworkPolicy). After: 180 passed, 0 failed, 0 skipped.
 - Checkov on `terraform/`: 75 passed, 0 failed, 3 skipped with a written reason (see below).
-- From an empty cluster: `make up` 385 s with the kind node image already downloaded (162 s before Kyverno). The
-  root app was Synced 26 s after it was applied, Kyverno Healthy 145 s after that, and all ten policies ready at
-  the same moment. `make sync-prod` 31 s to Synced and Healthy: prod's very first sync already went through the
-  Deny policies. Every policy report in dev and prod: 5 pass, 0 fail. `make down` 15 s, nothing left behind.
+- From an empty cluster, three runs: `make up` 365 to 385 s with the kind node image already downloaded (162 s
+  before Kyverno). The root app was Synced 22 to 26 s after it was applied, Kyverno Healthy 145 to 161 s after that,
+  and all ten policies ready at the same moment. `make sync-prod` 25 to 31 s to Synced and Healthy: prod's very
+  first sync already went through the Deny policies. Every policy report in dev and prod: 5 pass, 0 fail.
+  `make down` 6 to 15 s, nothing left behind.
 - Policy demo (docs/policy-demo.md): prod refused the bad Deployment in one response that named all three policies
   and the fix for each; dev let the same Deployment through (dry run) with the three messages as warnings;
   Conftest failed 3 of its 9 rules, and Checkov 6 of 89 checks (the three mistakes, plus its own digest and
