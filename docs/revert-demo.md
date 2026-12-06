@@ -23,8 +23,10 @@ $ git show --stat --format='%h %s' 12850b7
  1 file changed, 2 insertions(+)
 ```
 
-It was pushed to the branch Argo CD tracks. Argo CD checks Git every two to three minutes; here it was asked to
-check at once (`argocd.argoproj.io/refresh`, [runbook](runbook.md), Make a change). Then prod was synced:
+It was pushed to the branch Argo CD tracks. The pull request that added this demo holds the commit and its revert;
+main has them only if that pull request was merged without squashing. Argo CD checks Git every two to three
+minutes; here it was asked to check at once (`argocd.argoproj.io/refresh`, [runbook](runbook.md), Make a change).
+Then prod was synced:
 
 ```text
 $ make sync-prod

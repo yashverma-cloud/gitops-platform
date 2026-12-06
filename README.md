@@ -91,7 +91,7 @@ is meant to be tried, minutes after the merge.
 
 | Demo | Result |
 |---|---|
-| [canary-demo.md](docs/canary-demo.md): a good release, a bad one, then back to Git | the good one promoted 80 s after the change, with two checks passed; the bad one aborted 30 s after the change, its pod gone at 34 s, the previous version serving throughout. A client loading the page twice a second saw no errors on the good releases and 11 errors in 43 requests on the bad one, all from its one pod. |
+| [canary-demo.md](docs/canary-demo.md): a good release, a bad one, then back to Git | the good one promoted 80 s after the change, with two checks passed; the bad one aborted 30 s after the change, its pod gone at 34 s, the previous version serving throughout. A client loading the page over and over saw no errors on the good releases and 11 errors in 43 requests on the bad one, all from its one pod. |
 | [revert-demo.md](docs/revert-demo.md): a bad commit, then its revert | `make sync-prod` to the bad commit stopped after 44 s with the abort; the revert synced both prod apps in 15 s, with no canary steps and no pod replaced |
 
 ## Policy guardrails
@@ -107,7 +107,8 @@ Five rules, each with a message that says how to fix the resource:
 | `require-run-as-non-root` | a container that may run as root: `runAsNonRoot` not true, or `runAsUser: 0` |
 
 They apply to Pods and to the Deployments, StatefulSets, DaemonSets, Jobs, CronJobs and Argo Rollouts that create
-them, so a bad workload is refused when it is applied, not later when its pods fail to start.
+them, so a bad workload is refused when it is applied, not later when its pods fail to start. A Rollout that points
+at a Deployment (`workloadRef`) has no pod template of its own: the policies skip it and check the Deployment.
 
 They cover every namespace except a fixed list of system ones: `kube-system`, `kube-public`, `kube-node-lease`,
 `argocd`, `kyverno`, `argo-rollouts` and `local-path-storage`. A namespace's `gitops-platform/env` label picks the
@@ -154,6 +155,10 @@ What a production setup would do differently:
   the cloud provider's) over more requests.
 - prod syncs by hand, and Argo CD polls Git every two to three minutes: no webhook can reach a laptop, and there are
   no notifications.
-- Kyverno runs one admission replica. A Rollout that points at a Deployment (`workloadRef`) instead of holding its
-  own pod template is not checked by the Rollout rules; its pods still are.
+- On one cluster, the env label is part of the trust boundary: whoever may label a namespace `dev` moves it to the
+  rules that only warn. A real setup limits who may set it, with RBAC or a policy that guards the label; with one
+  cluster per environment, the label no longer decides.
 - Nothing checks the system namespaces: only cluster admins should be able to create anything there (RBAC).
+- Kyverno runs one admission replica, and Argo Rollouts one controller.
+- Argo Rollouts 1.10 is tested upstream on Kubernetes 1.32 to 1.34. Here it runs on 1.37, where every demo passed;
+  read its release notes before upgrading either.

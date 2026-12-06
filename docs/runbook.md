@@ -45,7 +45,8 @@ make status
 - `make sync-prod` syncs `podinfo-prod`, then `whoami-prod`, each to the commit Argo CD last compared, and waits for
   Synced and Healthy. When podinfo's pod template changed, that includes its canary (about 90 s, see
   [Release to prod](#release-to-prod)); if Argo Rollouts aborts the release, `make sync-prod` stops at once with the
-  reason. By then the prod policies are enforcing, so prod is checked from its very first sync.
+  reason, before `whoami-prod`, so run it again after the fix. By then the prod policies are enforcing, so prod is
+  checked from its very first sync.
 - `make status` lists the nodes, every application (sync, health, tracked revision, commit), the ten policies with
   their action, the namespaces they select and their readiness, every namespace's env label, and per namespace the
   Deployments, the Rollout (step, pods, stable and current version), the pods with the node each runs on and the
@@ -106,10 +107,14 @@ the reason, and the previous version keeps serving. Then revert the commit ([Rol
 Do not retry or promote the release by hand: a retry runs the same bad version again, and a promotion skips the
 check.
 
-The other prod apps (whoami) are plain Deployments: a rolling update, one pod at a time, with the PodDisruptionBudget.
+The other prod apps (whoami) are plain Deployments with a rolling update: a new pod starts before an old one stops
+(`maxSurge` 1, `maxUnavailable` 0). Their PodDisruptionBudgets limit evictions, such as a node drain, not updates.
+
+Argo Rollouts 1.10 is tested upstream on Kubernetes 1.32 to 1.34; here it runs on 1.37, and every demo passed on it.
+Read its release notes before upgrading either (`versions.env`).
 
 `make canary-demo` (cluster up, after `make sync-prod`) ships a good release (promoted), a bad one (aborted) and
-then syncs prod back to Git, while a client loads the page twice a second. It changes the live Rollout directly
+then syncs prod back to Git, while a client loads the page over and over. It changes the live Rollout directly
 rather than committing, so prod shows OutOfSync until its last step. It records the run in
 [canary-demo.md](canary-demo.md); [revert-demo.md](revert-demo.md) shows the same through Git, with a revert.
 
@@ -137,7 +142,9 @@ selfHeal: a policy deleted or edited by hand in the cluster comes back from Git 
   `argocd`, `kyverno`, `argo-rollouts`, `local-path-storage`). A namespace labelled `gitops-platform/env: dev` gets
   the dev set; any other namespace, labelled or not, gets the prod set.
 - A new team or namespace: give the namespace its env label in the team's overlay, as `workloads/whoami/` does. No
-  policy changes. A namespace created without the label gets prod's rules.
+  policy changes. A namespace created without the label gets prod's rules. The label decides between refusing and
+  warning, so only those who may relax a namespace's rules should be able to set it to `dev` (RBAC, or a policy that
+  guards the label).
 - The system list is in two places: the policies (`policies/kyverno/base/kustomization.yaml`) and Kyverno's webhook
   settings (`apps/kyverno.yaml`). `make lint` fails if they differ. Only cluster admins should be able to create
   anything in a system namespace: nothing checks them.
@@ -151,7 +158,7 @@ selfHeal: a policy deleted or edited by hand in the cluster comes back from Git 
 - A change refused in prod: the API server returns the policy's message, which says what to change. Fix the
   manifest in Git and sync again. There are no policy exceptions; to change a rule, change the policy.
 - Changing a policy: edit `policies/kyverno/base/` (the rule) or an overlay (where it applies and what it does), add
-  or adjust its cases in `policies/kyverno/tests/` (a Deployment and a Rollout case for each policy) and
+  or adjust its cases in `policies/kyverno/tests/` (Deployments and Rollouts, for each policy) and
   `policies/kyverno/scope-test/` (which namespaces each set covers), and the matching Rego in `policies/conftest/`
   with its unit tests. `make policy-check` runs everything CI runs. Merge, and Argo CD applies it.
 - If Kyverno is down: dev changes go through unchecked (failurePolicy Ignore) and are caught by the next background

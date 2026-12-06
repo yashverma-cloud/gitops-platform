@@ -14,8 +14,8 @@ flowchart LR
   tf["terraform/<br/>EKS module"]
 
   subgraph cluster["kind cluster: 1 control plane, 2 workers"]
-    argocd["Argo CD<br/>root app of apps"]
     subgraph system["System namespaces: never checked"]
+      argocd["Argo CD<br/>root app of apps"]
       kyverno["Kyverno<br/>admission and reports"]
       rollouts["Argo Rollouts<br/>controller"]
     end
@@ -40,8 +40,8 @@ flowchart LR
   rollouts -->|canary steps| prodpods
 ```
 
-- Git is the only way in: Argo CD reads the repo with a read-only deploy key, and nothing is applied by hand except
-  the root Application that `make up` installs.
+- Git is the only way in: `make up` installs Argo CD, its read-only deploy key and the root Application, and
+  everything else comes from the repo through Argo CD.
 - CI and the cluster run the same rules: a violation fails the pull request (Conftest, Checkov, `kyverno test`)
   before review, and Kyverno refuses it at admission if it gets that far.
 - The platform (Argo CD, Kyverno, Argo Rollouts) runs in system namespaces that the policies and Kyverno's webhooks
@@ -86,7 +86,7 @@ flowchart LR
   sys -->|yes| skip["Not checked"]
   sys -->|no| env{"Label<br/>gitops-platform/env"}
   env -->|dev| devset["dev policy set<br/>Audit and Warn"]
-  env -->|prod, or no label| prodset["prod policy set<br/>Deny, fail closed"]
+  env -->|any other value, or none| prodset["prod policy set<br/>Deny, fail closed"]
 ```
 
 - The rules are written once (base), and the overlays only choose where they apply and what they do: dev warns and

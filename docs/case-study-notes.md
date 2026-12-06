@@ -134,7 +134,9 @@ releases with automatic analysis, and the policies widened to every namespace.
   timeout.
 - The guardrails cover Rollouts. The five Kyverno policies match `argoproj.io` Rollouts (their CEL reads
   `spec.template` as for a Deployment), and Kyverno's reports controller may read them. Conftest checks kind Rollout
-  like a Deployment, and its prod rule needs a PodDisruptionBudget for a Rollout too. Checkov does not know Rollouts,
+  like a Deployment, and its prod rule needs a PodDisruptionBudget for a Rollout too. A Rollout that points at a
+  Deployment (`workloadRef`) has no pod template of its own: a match condition skips it, and the Deployment it points
+  at is checked as a Deployment. Checkov does not know Rollouts,
   so CI hands them to it as Deployments. kubeconform validates Rollouts and AnalysisTemplates against schemas made
   from the pinned Argo Rollouts CRDs (sha256-checked) and made strict, so a misspelled field fails.
 - Policy scope: every namespace except seven system ones (`kube-system`, `kube-public`, `kube-node-lease`, `argocd`,
@@ -145,12 +147,13 @@ releases with automatic analysis, and the policies widened to every namespace.
 - A second team's app, whoami (traefik/whoami 1.12.0, pinned by digest, owner `web-team`), in its own namespace per
   environment: `whoami-dev` (1 replica) and `whoami-prod` (2 replicas, a PodDisruptionBudget), each its own Argo CD
   app. No policy file names it.
-- Tests: each policy's `kyverno test` gained a good and a bad Rollout (36 results). A scope test runs the ten
+- Tests: each policy's `kyverno test` gained a good, a bad and a `workloadRef` Rollout (41 results: 36 evaluated, 5
+  skipped by the match condition). A scope test runs the ten
   deployed policies against a bad Deployment in six namespaces (both dev ones, both prod ones, a new unlabelled one,
   `kube-system`): 60 results, each declared, 25 of them evaluated and 35 skipped. The deployed sets run against the
   deployed workloads with each namespace's labels: exactly 10 passes per set. Conftest: 28 unit tests.
-- Demos: `make canary-demo` (a good release, a bad one, then prod back to Git, with a client loading the page twice
-  a second) and, once by hand, a bad commit followed by its `git revert` (docs/revert-demo.md). `make policy-demo`
+- Demos: `make canary-demo` (a good release, a bad one, then prod back to Git, with a client loading the page over
+  and over) and, once by hand, a bad commit followed by its `git revert` (docs/revert-demo.md). `make policy-demo`
   gained a bad and a fixed Rollout and the namespace cases.
 - docs/architecture.md: four Mermaid diagrams (what runs where, pull request to prod, which rules apply to a
   namespace, the same repo on one cluster per environment), each with a few lines on what to look at.
@@ -163,7 +166,7 @@ releases with automatic analysis, and the policies widened to every namespace.
   version to protect. `make status`: all 8 apps Synced and Healthy, 10 policies ready, every policy report in all
   four namespaces 5 pass, 0 fail, the Rollout's own report included. `make down` 15 s.
 - Canary demo (docs/canary-demo.md): the good release was promoted 80 s after the change, both analyses passing; a
-  client loading the page twice a second got 108 answers, all 200. The bad release (pods Ready, `/readyz` 200, page
+  client loading the page over and over got 108 answers, all 200. The bad release (pods Ready, `/readyz` 200, page
   500) was aborted 30 s after the change, after three errors in a row, and its one pod was gone at 34 s; the client
   got 11 errors in 43 requests, all from that pod, and the previous version kept the other four pods throughout.
   Syncing prod back to Git ran a third canary: promoted in 93 s, no errors. Earlier runs: 87 and 91 s to promote,
@@ -177,10 +180,10 @@ releases with automatic analysis, and the policies widened to every namespace.
   Deployment it failed 6 checks, as the Deployment did. The bad Deployment was refused in `whoami-prod` and in a
   namespace created by hand with no label, warned in `whoami-dev`, and not checked in `kube-system`; no policy was
   edited for any of it.
-- `make policy-check`: 36 `kyverno test` results, 60 scope results, 10 and 10 passes for the deployed sets, 28
-  Conftest unit tests, Conftest over the rendered manifests (72 dev, 117 prod, 1 combined), Checkov 362 passed and
-  0 failed on the manifests, 75 passed and 3 skipped on `terraform/`. 77 s with the cluster running. CI on the
-  branch, the same checks: validate 17 s, policy 47 s, terraform 47 s.
+- `make policy-check`: 41 `kyverno test` results (36 evaluated, 5 skipped), 60 scope results, 10 and 10 passes for
+  the deployed sets, 28 Conftest unit tests, Conftest over the rendered manifests (72 dev, 117 prod, 1 combined),
+  Checkov 362 passed and 0 failed on the manifests, 75 passed and 3 skipped on `terraform/`. 77 s with the cluster
+  running. CI on the branch, the same checks: validate 17 s, policy 47 s, terraform 47 s.
 - Resource use: about 2.6 GiB for the three nodes with Argo CD, Kyverno, Argo Rollouts, two apps in each environment
   and 5 prod podinfo pods (`docker stats` after the canary demo: control plane 1.50 GiB, workers 679 MiB and
   459 MiB), up from 2.2 GiB.
@@ -236,6 +239,10 @@ releases with automatic analysis, and the policies widened to every namespace.
 - kustomize's `replicas` field knows only the built-in kinds: after the kind change, the replica count is set in the
   Rollout patch itself.
 
+- A review found that a Rollout pointing at a Deployment (`workloadRef`) made the policies' CEL fail (`no such key:
+  containers`): prod would have refused it with an evaluation error instead of a message. A match condition now skips
+  such Rollouts, and a test case in each policy's `kyverno test` pins it.
+
 ## Limits
 
 - One kind cluster: dev and prod are namespaces told apart by a label. A real setup runs one cluster per
@@ -247,8 +254,9 @@ releases with automatic analysis, and the policies widened to every namespace.
   far more requests, and compares the new version with the stable one.
 - prod syncs by hand, and Argo CD polls Git every two to three minutes: no webhook reaches a laptop, and nothing
   notifies anyone. One Kyverno admission replica and one Argo Rollouts controller.
-- A Rollout that points at a Deployment (`workloadRef`) instead of holding a pod template is not checked by the
-  Rollout rules; its pods still are, at admission.
+- On one cluster, the env label is part of the trust boundary: whoever may label a namespace `dev` moves it to the
+  rules that only warn. A real setup limits who may set it (RBAC, or a policy that guards the label).
+- Argo Rollouts 1.10 is tested upstream on Kubernetes 1.32 to 1.34; it runs here on 1.37, where every demo passed.
 - Nothing checks the system namespaces, by design: Kyverno must never stop the tools that run the cluster. Only
   cluster admins should be able to create anything there (RBAC, not set up here).
 - The Terraform module is checked, never applied, so it is not proven against a real AWS account.
