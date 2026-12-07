@@ -1,0 +1,36 @@
+# The check every prod release must pass before it gets more pods. The Rollout runs it at 20 and at 50 percent: six
+# requests, five seconds apart, to podinfo-canary, the Service that reaches only the new version.
+#
+# It loads the page users load. podinfo serves its web page to browsers (a User-Agent starting with Mozilla) and JSON
+# to everything else, so the check sends a browser User-Agent. An answer that is not 2xx, or no answer, is an error;
+# three errors in a row end the analysis as Error, and Argo Rollouts aborts the release: the canary goes back to zero
+# pods and the stable version keeps all of them. One error alone (a pod restarting) does not.
+#
+# Why not /healthz or /readyz: the probes check those already, and a pod that fails them never receives requests. The
+# release this catches is one that passes its probes and still fails users: the canary demo ships one.
+#
+# Each request opens a new connection (Connection: close). Otherwise the controller keeps one connection open, and an
+# open connection stays with the pod it first reached: in the first canary demo, every request went to one pod of the
+# previous release, through the canary Service, after the Service had moved to the new pods, and a bad release was
+# promoted. The first request waits five seconds (initialDelay): Argo Rollouts points the canary Service at the new
+# pods just before the analysis starts, and the nodes take a moment to follow.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: podinfo-page
+spec:
+  metrics:
+    - name: page
+      initialDelay: 5s
+      interval: 5s
+      count: 6
+      consecutiveErrorLimit: 2
+      provider:
+        web:
+          url: http://podinfo-canary.prod.svc.cluster.local:9898/
+          timeoutSeconds: 5
+          headers:
+            - key: User-Agent
+              value: Mozilla/5.0 (canary analysis)
+            - key: Connection
+              value: close

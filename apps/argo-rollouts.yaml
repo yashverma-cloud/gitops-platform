@@ -1,0 +1,45 @@
+# Argo Rollouts, the controller that runs prod's canary releases (workloads/podinfo/overlays/prod). Installed from the
+# upstream Helm chart at the version pinned in versions.env (ARGO_ROLLOUTS_CHART_VERSION; scripts/lint.sh fails if
+# they differ). It reads a Helm repository, not this repo, so a branch preview (make up REVISION=...) leaves it alone:
+# no source label.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-rollouts
+  namespace: argocd
+  annotations:
+    # First, with Kyverno, and Synced and Healthy before the policies (which also check Rollouts) are created
+    # (bootstrap/argocd-cm.yaml): Kyverno marks a policy not ready if its Rollout CRD is missing when it checks.
+    argocd.argoproj.io/sync-wave: "-2"
+    gitops-platform/wait-until-healthy: "true"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    targetRevision: 2.43.12  # Argo Rollouts v1.10.2
+    helm:
+      releaseName: argo-rollouts
+      valuesObject:
+        controller:
+          # One replica on a laptop; the chart's default is two, one active and one on standby.
+          replicas: 1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+        # The web dashboard stays off (the chart's default): kubectl get rollouts and the Argo CD UI show the steps.
+        dashboard:
+          enabled: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-rollouts
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true  # the Rollout CRD is too large for a client-side apply

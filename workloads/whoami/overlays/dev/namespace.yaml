@@ -1,0 +1,7 @@
+# The env label picks the policy set that applies here (policies/kyverno): dev's, which warns and records.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: whoami-dev
+  labels:
+    gitops-platform/env: dev

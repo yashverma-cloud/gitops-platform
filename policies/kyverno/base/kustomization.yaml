@@ -1,5 +1,5 @@
-# The five policies in Audit mode, for every namespace. The dev and prod overlays choose the namespace, the action
-# and what happens when Kyverno itself is down.
+# The five policies in Audit mode, for every namespace except the system ones below. The dev and prod overlays choose
+# their namespaces among the rest by the env label, and set the action and what happens when Kyverno itself is down.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
@@ -8,3 +8,19 @@ resources:
   - disallow-privileged-host-path.yaml
   - require-labels.yaml
   - require-run-as-non-root.yaml
+patches:
+  # The namespaces the cluster itself needs: Kubernetes, Argo CD, Kyverno, Argo Rollouts and kind's volume
+  # provisioner. They run none of this repo's workloads, and a policy must never be able to stop the tools that run
+  # the policies. Any other namespace is checked, with no policy edit, whoever creates it. Keep this list equal to the
+  # one in apps/kyverno.yaml, which keeps Kyverno's webhooks out of the same namespaces (scripts/lint.sh checks it).
+  - target:
+      group: policies.kyverno.io
+      kind: ValidatingPolicy
+    patch: |-
+      - op: add
+        path: /spec/matchConstraints/namespaceSelector
+        value:
+          matchExpressions:
+            - key: kubernetes.io/metadata.name
+              operator: NotIn
+              values: [kube-system, kube-public, kube-node-lease, argocd, kyverno, argo-rollouts, local-path-storage]

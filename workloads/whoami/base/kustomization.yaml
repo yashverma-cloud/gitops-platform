@@ -1,0 +1,12 @@
+# whoami, a second team's app: a small echo server, the same in every environment. It is here to show that the
+# policies cover any namespace that is not a system one, with no policy edit: see policies/kyverno.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+  - networkpolicy.yaml
+labels:
+  - pairs:
+      owner: web-team
+    includeTemplates: true

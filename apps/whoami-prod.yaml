@@ -1,0 +1,21 @@
+# whoami in prod: like podinfo-prod, it syncs only when a person asks (make sync-prod syncs both). No finalizer on
+# purpose: deleting this Application leaves the workload running.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: whoami-prod
+  namespace: argocd
+  labels:
+    gitops-platform/source: this-repo  # follows REVISION in a branch preview (scripts/bootstrap.sh)
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:yashverma-cloud/gitops-platform.git
+    targetRevision: main
+    path: workloads/whoami/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: whoami-prod
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true

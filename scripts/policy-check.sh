@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The policy checks CI runs on every pull request; `make policy-check` runs the same ones locally.
-#   kyverno    kyverno test on every policy, then the deployed policy sets against the deployed workloads
+#   kyverno    kyverno test on every policy; the deployed policy sets against one bad Deployment in six namespaces
+#              (which namespaces each set covers); then each deployed set against the deployed workloads
 #   conftest   the Rego unit tests, then the rules over the rendered dev and prod manifests
 #   checkov    Checkov over the rendered dev and prod manifests
 #   terraform  fmt, then init (no backend, no credentials), validate, tflint and Checkov over terraform/
@@ -14,60 +15,103 @@ checks=("$@")
 # Offline: no update checks, and Checkov downloads no guidelines or custom policies.
 export CKV_SKIP_PACKAGE_UPDATE_CHECK=true CHECKPOINT_DISABLE=1 TF_IN_AUTOMATION=1
 checkov_flags=(--compact --quiet --skip-download)
+rendered=.cache/rendered
+workload_kinds='^kind: (Pod|Deployment|StatefulSet|DaemonSet|Job|CronJob|Rollout)$'
 
-# The manifests Argo CD applies: both workload overlays and the dev and prod policy sets.
+# What Argo CD applies: every app's dev and prod overlay, one file per environment; the policy sets, together and one
+# file per environment; and the namespaces' labels, for the Kyverno CLI, which cannot read them from the manifests.
 render() {
-  mkdir -p .cache/rendered
+  local env overlay
+  mkdir -p "$rendered"
   for env in dev prod; do
-    kustomize build "workloads/podinfo/overlays/$env" > ".cache/rendered/$env.yaml"
+    : > "$rendered/$env.yaml"
+    for overlay in workloads/*/overlays/"$env"; do
+      { echo "---"; kustomize build "$overlay"; } >> "$rendered/$env.yaml"
+    done
+    kustomize build "policies/kyverno/overlays/$env" > "$rendered/policies-$env.yaml"
   done
-  kustomize build policies/kyverno > .cache/rendered/policies.yaml
+  kustomize build policies/kyverno > "$rendered/policies.yaml"
+  .venv/bin/python scripts/namespace-values.py "$rendered/dev.yaml" "$rendered/prod.yaml" > "$rendered/namespaces.yaml"
+}
+
+# kyverno_test <folder>: runs kyverno test, and fails unless every result the tests declare as pass or fail was
+# really evaluated (REASON Ok) and every one declared as skip was really skipped (REASON Excluded). kyverno test
+# reports a resource the policy never evaluated as a pass; without this, a policy that stopped matching what it is
+# meant to check would still pass. Comparing the counts with the declarations also stops a change in the table
+# layout from making this pass silently.
+kyverno_test() {
+  local folder=$1 out ok excluded other declared_skip declared_evaluated
+  out=$(kyverno test "$folder" --require-tests --detailed-results --remove-color 2>&1) \
+    || { echo "$out"; die "kyverno test failed: $folder"; }
+  ok=$(awk -F'│' 'NF > 8 && $2 ~ /^ *[0-9]+ *$/ && $7 ~ /^ *Ok *$/' <<< "$out" | wc -l)
+  excluded=$(awk -F'│' 'NF > 8 && $2 ~ /^ *[0-9]+ *$/ && $7 ~ /^ *Excluded *$/' <<< "$out" | wc -l)
+  other=$(awk -F'│' 'NF > 8 && $2 ~ /^ *[0-9]+ *$/ && $7 !~ /^ *(Ok|Excluded) *$/' <<< "$out")
+  [[ -z "$other" ]] || { echo "$other"; die "kyverno test: unexpected results above"; }
+  # Each results entry lists its resources on one line, followed by its result.
+  read -r declared_evaluated declared_skip < <(find "$folder" -name kyverno-test.yaml -exec awk '
+    /^ +resources: \[/ { line = $0; sub(/.*\[/, "", line); sub(/\].*/, "", line); n = split(line, names, ",") }
+    /^ +result: skip *$/ { skip += n; next }
+    /^ +result: / { evaluated += n }
+    END { print evaluated + 0, skip + 0 }' {} + | awk '{ e += $1; s += $2 } END { print e + 0, s + 0 }')
+  [[ "$ok" -eq "$declared_evaluated" && "$excluded" -eq "$declared_skip" ]] || { echo "$out"; die \
+    "kyverno test $folder: $ok evaluated and $excluded skipped, the tests declare $declared_evaluated and $declared_skip"; }
+  echo "    $(grep -E '^Test Summary' <<< "$out"): $ok evaluated, $excluded skipped, as declared"
 }
 
 check_kyverno() {
-  local out not_evaluated evaluated total summary policies
-  log "kyverno test: every policy against passing and failing resources"
-  out=$(kyverno test policies/kyverno/tests --require-tests --detailed-results --remove-color 2>&1) \
-    || { echo "$out"; die "kyverno test failed"; }
-  # kyverno test reports a resource the policy never evaluated (REASON Excluded or Skip) as a pass. That would hide a
-  # policy that stopped matching what it is meant to check, so every result must have REASON Ok, and the number of
-  # such rows must equal the number of tests, so that a change in the table layout cannot make this pass silently.
-  not_evaluated=$(awk -F'│' 'NF > 8 && $2 ~ /[0-9]/ && $7 !~ /^ *Ok *$/' <<< "$out")
-  [[ -z "$not_evaluated" ]] || { echo "$not_evaluated"; die "kyverno test: results above were not evaluated"; }
-  evaluated=$(awk -F'│' 'NF > 8 && $2 ~ /[0-9]/ && $7 ~ /^ *Ok *$/' <<< "$out" | wc -l)
-  total=$(sed -nE 's/^Test Summary: ([0-9]+) tests passed and 0 tests failed.*/\1/p' <<< "$out")
-  [[ -n "$total" && "$evaluated" -eq "$total" ]] \
-    || { echo "$out"; die "kyverno test: $evaluated results with REASON Ok, expected ${total:-one per test}"; }
-  echo "    $total tests passed, every one evaluated"
+  local env out summary policies workloads expected
+  log "kyverno test: every policy against passing and failing resources, Deployments and Rollouts"
+  kyverno_test policies/kyverno/tests
 
   render
-  log "kyverno apply: the deployed policy sets against the deployed dev and prod workloads"
-  policies=$(grep -c '^kind: ValidatingPolicy' .cache/rendered/policies.yaml)
-  out=$(kyverno apply .cache/rendered/policies.yaml --resource .cache/rendered/dev.yaml \
-    --resource .cache/rendered/prod.yaml --remove-color 2>&1) || { echo "$out"; die "a deployed policy rejects a workload"; }
-  summary=$(grep -E '^pass: ' <<< "$out")
-  # Each policy covers one environment, and each environment has one Deployment: one pass per policy, nothing else.
-  [[ "$summary" =~ ^pass:\ ${policies},\ fail:\ 0,\ warn:\ 0,\ error:\ 0,\ skip:\ 0 ]] \
-    || { echo "$out"; die "expected one pass per policy ($policies), got: $summary"; }
-  echo "    $policies policies, $summary"
+  log "kyverno test: the deployed policy sets against one bad Deployment in six namespaces"
+  rm -rf .cache/scope-test
+  cp -r policies/kyverno/scope-test .cache/scope-test
+  cp "$rendered/policies.yaml" .cache/scope-test/policies.yaml
+  kyverno_test .cache/scope-test
+
+  # Each set gets both environments' manifests: one that also matched the other environment's workloads would show
+  # more results than its own.
+  for env in dev prod; do
+    log "kyverno apply: the deployed $env policy set against the deployed dev and prod workloads"
+    policies=$(grep -c '^kind: ValidatingPolicy' "$rendered/policies-$env.yaml")
+    workloads=$(grep -cE "$workload_kinds" "$rendered/$env.yaml")
+    expected=$((policies * workloads))
+    out=$(kyverno apply "$rendered/policies-$env.yaml" --resource "$rendered/dev.yaml" --resource "$rendered/prod.yaml" \
+      --values-file "$rendered/namespaces.yaml" --remove-color 2>&1) || { echo "$out"; die "a deployed policy rejects a workload"; }
+    summary=$(grep -E '^pass: ' <<< "$out")
+    [[ "$summary" =~ ^pass:\ ${expected},\ fail:\ 0,\ warn:\ 0,\ error:\ 0,\ skip:\ 0 ]] \
+      || { echo "$out"; die "expected one pass per $env policy and $env workload ($expected), got: $summary"; }
+    echo "    $policies policies x $workloads workloads: $summary"
+  done
 }
 
 check_conftest() {
+  local env
   log "conftest verify: unit tests of the Rego rules"
   conftest verify --policy policies/conftest --no-color
   render
   for env in dev prod; do
     log "conftest: workload rules over the rendered $env manifests"
-    conftest test --policy policies/conftest --namespace workloads --no-color ".cache/rendered/$env.yaml"
+    conftest test --policy policies/conftest --namespace workloads --no-color "$rendered/$env.yaml"
   done
   log "conftest: prod rules that need every document at once (--combine)"
-  conftest test --policy policies/conftest --namespace prod --combine --no-color .cache/rendered/prod.yaml
+  conftest test --policy policies/conftest --namespace prod --combine --no-color "$rendered/prod.yaml"
 }
 
+# as_deployments <file>: Checkov has no Argo Rollouts support. It skips kind Rollout, containers and all, so a
+# privileged Rollout would pass it. A Rollout's pod template is a Deployment's, so Checkov is given each Rollout as a
+# Deployment of the same name: every container check then applies (make policy-demo shows the difference).
+as_deployments() { sed -E 's/^kind: Rollout$/kind: Deployment/' "$1"; }
+
 check_checkov() {
+  local env
   render
-  log "checkov: the rendered dev and prod manifests"
-  checkov --framework kubernetes -f .cache/rendered/dev.yaml -f .cache/rendered/prod.yaml "${checkov_flags[@]}"
+  for env in dev prod; do
+    as_deployments "$rendered/$env.yaml" > "$rendered/$env-checkov.yaml"
+  done
+  log "checkov: the rendered dev and prod manifests, Rollouts as Deployments"
+  checkov --framework kubernetes -f "$rendered/dev-checkov.yaml" -f "$rendered/prod-checkov.yaml" "${checkov_flags[@]}"
 }
 
 check_terraform() {

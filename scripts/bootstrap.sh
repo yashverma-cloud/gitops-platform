@@ -24,7 +24,10 @@ kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f - >/
 kubectl apply -n argocd --server-side --force-conflicts -f "$manifest" >/dev/null
 kubectl -n argocd wait --for=condition=Available deployment --all --timeout=300s >/dev/null
 kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s >/dev/null
-echo "    Argo CD is running"
+# A health check for Applications, so the root app's sync waves wait for Kyverno, Argo Rollouts and the policies
+# (bootstrap/argocd-cm.yaml says why). Set before the root app exists, so its first sync already waits.
+kubectl -n argocd patch configmap argocd-cm --type merge --patch-file bootstrap/argocd-cm.yaml >/dev/null
+echo "    Argo CD is running, with a health check for the apps the root app waits for"
 
 log "repo access: read-only deploy key for ${REPO}"
 kubectl -n argocd create secret generic repo-gitops-platform \
@@ -35,7 +38,6 @@ kubectl -n argocd create secret generic repo-gitops-platform \
 echo "    repository secret applied (the key itself stays out of Git)"
 
 log "root Application (app of apps), tracking ${REVISION}"
-kubectl apply -f bootstrap/root-app.yaml >/dev/null
 if [[ "$REVISION" == "main" ]]; then
   patch='{"spec":{"source":{"targetRevision":"main","kustomize":null}}}'
 else
@@ -46,11 +48,20 @@ else
   patch=$(printf '{"spec":{"source":{"targetRevision":"%s","kustomize":{"patches":[{"target":{"kind":"Application","labelSelector":"gitops-platform/source=this-repo"},"patch":"- op: replace\\n  path: /spec/source/targetRevision\\n  value: %s"}]}}}}' \
     "$REVISION" "$REVISION")
 fi
+# Created with the revision already set, so that even its first sync reads apps/ from that revision (created from
+# the file as it is, it first synced main's apps, before the patch). The same patch on the live app then removes a
+# branch preview's Kustomize patch when switching back to main, which kubectl apply alone would keep.
+kubectl patch --local -f bootstrap/root-app.yaml --type merge -p "$patch" -o yaml | kubectl apply -f - >/dev/null
 kubectl -n argocd patch application root --type merge -p "$patch" >/dev/null
 
-log "waiting for Argo CD to create the applications from Git: Kyverno, its policies, dev"
-wait_app root Synced/Healthy 300
+log "waiting for Argo CD to create the apps from Git, a wave at a time: Kyverno and Argo Rollouts, the policies, dev"
 wait_app kyverno Synced/Healthy 420
+wait_app argo-rollouts Synced/Healthy 300
 wait_app kyverno-policies Synced/Healthy 300
-wait_app podinfo-dev Synced/Healthy 300
-printf '    %-13s %s (prod syncs only by hand: make sync-prod)\n' podinfo-prod "$(app_state podinfo-prod)"
+wait_app root Synced/Healthy 300
+for app in $DEV_APPS; do
+  wait_app "$app" Synced/Healthy 300
+done
+for app in $PROD_APPS; do
+  printf '    %-16s %s (prod syncs only by hand: make sync-prod)\n' "$app" "$(app_state "$app")"
+done

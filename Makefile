@@ -9,7 +9,7 @@ export CLUSTER REVISION
 export PATH := $(CURDIR)/bin:$(PATH)
 export KUBECONFIG := $(CURDIR)/.kube/config
 
-.PHONY: help tools deploy-key up down status sync-prod drift-demo policy-demo ui password lint policy-check clean
+.PHONY: help tools deploy-key up down status sync-prod drift-demo policy-demo canary-demo ui password lint policy-check clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -26,18 +26,21 @@ up: ## Create the cluster, install Argo CD, apply the root app (REVISION=<branch
 down: ## Delete the cluster
 	@scripts/down.sh
 
-status: ## Show the nodes, the Argo CD applications and the dev and prod workloads
+status: ## Show the nodes, the Argo CD applications, the policies and each environment's workloads
 	@scripts/status.sh
 
-sync-prod: ## Sync prod by hand; prod never syncs on its own
-	@scripts/sync.sh podinfo-prod
+sync-prod: ## Sync prod (podinfo and whoami) by hand; prod never syncs on its own
+	@scripts/sync.sh
 
 drift-demo: ## Scale dev by hand, watch Argo CD revert it, record docs/drift-demo.md
 	@scripts/drift-demo.sh
 
-policy-demo: ## Refuse a bad Deployment in prod, catch it with Conftest and Checkov, record docs/policy-demo.md
+policy-demo: ## Refuse a bad Deployment and Rollout in prod, in any namespace; Conftest and Checkov; docs/policy-demo.md
 	@scripts/tools.sh kubectl kustomize kyverno conftest checkov
 	@scripts/policy-demo.sh
+
+canary-demo: ## Ship a good release to prod (promoted) and a bad one (aborted); record docs/canary-demo.md
+	@scripts/canary-demo.sh
 
 ui: ## Serve the Argo CD UI on https://localhost:8080 (user admin, password from make password)
 	@kubectl -n argocd port-forward svc/argocd-server 8080:443

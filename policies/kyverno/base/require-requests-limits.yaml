@@ -11,7 +11,7 @@ metadata:
       Requests tell the scheduler how much CPU and memory a container needs; limits stop one container from taking
       more than its share of the node. Every container and init container must set both, for CPU and for memory.
 spec:
-  # Audit here; the dev and prod overlays set the namespace and the action.
+  # Audit here; the base kustomization and the dev and prod overlays choose the namespaces and set the action.
   validationActions: [Audit]
   evaluation:
     background:
@@ -32,7 +32,17 @@ spec:
         apiVersions: [v1]
         operations: [CREATE, UPDATE]
         resources: [jobs, cronjobs]
+      # Argo Rollouts: a Rollout carries a pod template like a Deployment (prod runs podinfo as one).
+      - apiGroups: [argoproj.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE]
+        resources: [rollouts]
   variables:
+    # A Rollout that points at a Deployment (workloadRef) has no pod template of its own: nothing to check here, the
+    # Deployment it points at is checked as a Deployment. Every validation below tests it first. Not a matchCondition:
+    # Kyverno would give the policy a webhook of its own, and a refusal would then name one failing policy, not all.
+    - name: workloadRef
+      expression: object.kind == 'Rollout' && has(object.spec.workloadRef)
     # The pod spec wherever it sits: a Pod, a controller's pod template, or a CronJob's job template.
     - name: podSpec
       expression: >-
@@ -46,7 +56,7 @@ spec:
         c.?resources.?requests[?r].hasValue() && c.?resources.?limits[?r].hasValue())
         ).map(c, c.name)
   validations:
-    - expression: size(variables.incomplete) == 0
+    - expression: variables.workloadRef || size(variables.incomplete) == 0
       messageExpression: >-
         'Set resources.requests and resources.limits for both cpu and memory on container(s) ' +
         variables.incomplete.join(', ') + ', for example requests cpu: 50m and memory: 64Mi, limits cpu: 250m and

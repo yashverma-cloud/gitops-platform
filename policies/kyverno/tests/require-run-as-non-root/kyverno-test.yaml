@@ -6,6 +6,7 @@ policies:
   - ../../base/require-run-as-non-root.yaml
 resources:
   - resources.yaml
+  - ../rollouts.yaml
 results:
   - policy: require-run-as-non-root
     isValidatingPolicy: true
@@ -17,3 +18,18 @@ results:
     kind: Deployment
     resources: [run-as-non-root-unset, run-as-user-zero, pod-says-root-allowed]
     result: fail
+  - policy: require-run-as-non-root
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [good-rollout]
+    result: pass
+  - policy: require-run-as-non-root
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [bad-rollout]
+    result: fail
+  - policy: require-run-as-non-root
+    isValidatingPolicy: true
+    kind: Rollout
+    resources: [workloadref-rollout]
+    result: pass

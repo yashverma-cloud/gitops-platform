@@ -1,0 +1,31 @@
+# Merged into Argo CD's argocd-cm ConfigMap by scripts/bootstrap.sh, before the root Application is created.
+#
+# Argo CD has no health check for Applications of its own (it was removed in v1.8), so in an app of apps a sync wave
+# does not wait for the apps of the wave before it: the root app created Kyverno, Argo Rollouts, the policies and dev
+# within seconds. Kyverno checks a policy's permissions when the policy changes, and a policy created before Argo
+# Rollouts' CRD stayed not ready (Degraded in Argo CD) until it changed again.
+#
+# This check makes the root app's waves wait for the apps annotated gitops-platform/wait-until-healthy: "true"
+# (Kyverno and Argo Rollouts, then the policies): each counts as healthy only once it is Synced and Healthy itself.
+# Every other app counts as healthy at once, so prod's apps, which sync only by hand, never hold up the root app.
+data:
+  resource.customizations.health.argoproj.io_Application: |
+    hs = { status = "Healthy", message = "" }
+    local annotations = obj.metadata.annotations
+    if annotations == nil or annotations["gitops-platform/wait-until-healthy"] ~= "true" then
+      return hs
+    end
+    local sync, health = "Unknown", "Unknown"
+    if obj.status ~= nil then
+      if obj.status.sync ~= nil and obj.status.sync.status ~= nil then
+        sync = obj.status.sync.status
+      end
+      if obj.status.health ~= nil and obj.status.health.status ~= nil then
+        health = obj.status.health.status
+      end
+    end
+    if sync ~= "Synced" or health ~= "Healthy" then
+      hs.status = "Progressing"
+      hs.message = "waiting until it is Synced and Healthy, now " .. sync .. "/" .. health
+    end
+    return hs

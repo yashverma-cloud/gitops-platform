@@ -1,0 +1,14 @@
+# prod: two replicas in their own namespace, one on each worker, and a disruption budget. A plain Deployment: the
+# canary is podinfo's; whoami is here to show the policies cover a second app with no policy edit.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: whoami-prod
+resources:
+  - ../../base
+  - namespace.yaml
+  - pdb.yaml
+replicas:
+  - name: whoami
+    count: 2
+patches:
+  - path: deployment-patch.yaml

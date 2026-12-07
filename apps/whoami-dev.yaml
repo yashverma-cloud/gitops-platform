@@ -1,0 +1,25 @@
+# whoami in dev: a second team's app in its own namespace, synced on its own like podinfo-dev.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: whoami-dev
+  namespace: argocd
+  labels:
+    gitops-platform/source: this-repo  # follows REVISION in a branch preview (scripts/bootstrap.sh)
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: git@github.com:yashverma-cloud/gitops-platform.git
+    targetRevision: main
+    path: workloads/whoami/overlays/dev
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: whoami-dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

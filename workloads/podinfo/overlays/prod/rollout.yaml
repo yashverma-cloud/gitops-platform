@@ -1,0 +1,41 @@
+# Turns the base Deployment into an Argo Rollouts Rollout: same name, labels, selector and pod template, so dev (a
+# Deployment) and prod run the same pod spec. Only the kind, the replica count and the strategy change. kustomize's
+# replicas field knows only the built-in kinds, so the count is set here.
+- op: replace
+  path: /apiVersion
+  value: argoproj.io/v1alpha1
+- op: replace
+  path: /kind
+  value: Rollout
+- op: replace
+  path: /spec/replicas
+  value: 5
+# Replica-weighted canary: the weight is the share of pods running the new version (20 percent of 5 is 1 pod), and the
+# podinfo Service spreads requests over every pod, so no ingress controller or service mesh is needed. Each analysis
+# step runs the podinfo-page check against the canary pods only; the release moves on when it passes and is aborted
+# when it fails. After the last step the new version gets every pod.
+- op: replace
+  path: /spec/strategy
+  value:
+    canary:
+      canaryService: podinfo-canary
+      stableService: podinfo-stable
+      maxSurge: 1
+      maxUnavailable: 0
+      steps:
+        - setWeight: 20
+        - analysis:
+            templates:
+              - templateName: podinfo-page
+        - setWeight: 50
+        - analysis:
+            templates:
+              - templateName: podinfo-page
+# A release whose pods never become ready (an image that does not start) gets no analysis at all: abort it when it
+# has made no progress for two minutes, as a failed analysis would.
+- op: add
+  path: /spec/progressDeadlineSeconds
+  value: 120
+- op: add
+  path: /spec/progressDeadlineAbort
+  value: true
