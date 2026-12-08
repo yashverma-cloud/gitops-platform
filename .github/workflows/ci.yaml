@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 # Every job installs its tools with scripts/tools.sh (versions and sha256 from versions.env) and runs the same script
-# as the matching make target, so a green `make lint` and `make policy-check` locally means a green CI.
+# as the matching make target, so a green `make lint`, `make secret-scan` and `make policy-check` locally means a
+# green CI. The token is read-only (permissions above) and never stays in the checkout.
 jobs:
   validate:
     name: yamllint, pins, kustomize build, kubeconform
@@ -26,6 +27,20 @@ jobs:
         run: scripts/tools.sh kustomize kubeconform yamllint
       - name: Lint and validate
         run: scripts/lint.sh
+
+  secrets:
+    name: gitleaks, full history and working tree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # every commit, not only the pull request's head
+          persist-credentials: false
+      - name: Install the pinned gitleaks from versions.env
+        run: scripts/tools.sh gitleaks
+      - name: Scan for keys and tokens
+        run: scripts/secret-scan.sh
 
   policy:
     name: kyverno test, Conftest, Checkov

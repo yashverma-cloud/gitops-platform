@@ -32,8 +32,9 @@ releases with automatic analysis, and the policies widened to every namespace.
     the Application leaves prod running.
 - Workload (podinfo 6.17.0, pinned by digest): requests and limits, readiness and liveness probes, non-root user,
   read-only root filesystem, all capabilities dropped, RuntimeDefault seccomp.
-- Access to the private repo: a read-only deploy key that can read this one repo. The private key never goes into
-  Git; the Argo CD admin password is generated at install and never stored.
+- Access to the repo: Argo CD reads it over anonymous HTTPS, so no repository credential exists (it used a read-only
+  deploy key while the repo was private). The URL is one line, `REPO_URL` in `versions.env`, so a fork changes only
+  that. The Argo CD admin password is generated at install and never stored.
 - Branch preview: `make up REVISION=<branch>` points the root app and, through a Kustomize patch, every child app at
   an unmerged branch.
 - CI on every pull request: yamllint, kustomize build of the app of apps and both overlays, kubeconform in strict

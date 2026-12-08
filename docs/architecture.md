@@ -30,7 +30,7 @@ flowchart LR
   person -->|pull request| repo
   repo -->|every pull request| ci
   tf -.->|validate, tflint, Checkov<br/>never planned or applied| ci
-  repo -->|read-only deploy key| argocd
+  repo -->|anonymous HTTPS, read only| argocd
   argocd -->|syncs on its own| kyverno
   argocd -->|syncs on its own| rollouts
   argocd -->|syncs on its own| devenv
@@ -40,9 +40,9 @@ flowchart LR
   rollouts -->|canary steps| prodpods
 ```
 
-- Git is the only way in: `make up` installs Argo CD (with one setting, a health check for Applications), its
-  read-only deploy key and the root Application. Everything else comes from the repo through Argo CD, a wave at a
-  time: Kyverno and Argo Rollouts, then the policies, then the workloads.
+- Git is the only way in: `make up` installs Argo CD (with one setting, a health check for Applications) and
+  the root Application; Argo CD reads the repo over anonymous HTTPS, with no credential. Everything else comes from
+  the repo through Argo CD, a wave at a time: Kyverno and Argo Rollouts, then the policies, then the workloads.
 - CI and the cluster run the same rules: a violation fails the pull request (Conftest, Checkov, `kyverno test`)
   before review, and Kyverno refuses it at admission if it gets that far.
 - The platform (Argo CD, Kyverno, Argo Rollouts) runs in system namespaces that the policies and Kyverno's webhooks
