@@ -9,16 +9,13 @@ export CLUSTER REVISION
 export PATH := $(CURDIR)/bin:$(PATH)
 export KUBECONFIG := $(CURDIR)/.kube/config
 
-.PHONY: help tools deploy-key up down status sync-prod drift-demo policy-demo canary-demo ui password lint policy-check clean
+.PHONY: help tools up down status sync-prod drift-demo policy-demo canary-demo ui password lint policy-check secret-scan clean
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
 
 tools: ## Download every pinned tool into ./bin (Python tools into ./.venv)
 	@scripts/tools.sh
-
-deploy-key: ## Create Argo CD's read-only deploy key for this repo (once per clone)
-	@scripts/deploy-key.sh
 
 up: ## Create the cluster, install Argo CD, apply the root app (REVISION=<branch> previews a branch)
 	@scripts/up.sh
@@ -56,5 +53,9 @@ policy-check: ## Run the CI policy checks locally: kyverno test, Conftest, Check
 	@scripts/tools.sh kustomize kyverno conftest checkov terraform tflint
 	@scripts/policy-check.sh
 
-clean: down ## Delete the cluster, the downloaded tools and the caches (keeps the deploy key)
+secret-scan: ## Scan the whole Git history and the working tree for keys and tokens (gitleaks)
+	@scripts/tools.sh gitleaks
+	@scripts/secret-scan.sh
+
+clean: down ## Delete the cluster, the downloaded tools and the caches
 	@rm -rf bin .cache .kube .venv

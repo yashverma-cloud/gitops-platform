@@ -10,7 +10,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: git@github.com:yashverma-cloud/gitops-platform.git
+    repoURL: https://github.com/yashverma-cloud/gitops-platform.git  # REPO_URL in versions.env
     targetRevision: main
     path: workloads/whoami/overlays/prod
   destination:

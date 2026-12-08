@@ -49,7 +49,6 @@ stack used about 2.6 GiB). No sudo: pinned tools download into `./bin` and `./.v
 stays in `./.kube`.
 
 ```sh
-make deploy-key    # once per clone: a read-only deploy key so Argo CD can read this private repo
 make up            # kind cluster, Argo CD, root app; then Kyverno and Argo Rollouts, the policies and dev, in order
 make sync-prod     # prod waits for a person
 make status        # applications Synced and Healthy, policies ready, each namespace's workloads and policy reports
@@ -58,6 +57,9 @@ make policy-demo   # bad Deployment and Rollout refused in prod and any new name
 make canary-demo   # a good release promoted and a bad one aborted, on their own
 make down          # delete the cluster
 ```
+
+Argo CD reads this repo over anonymous HTTPS: no key or token. To run your own changes, fork it and set `REPO_URL`
+in `versions.env` to your fork; `make up` points every app at it.
 
 `make help` lists every target. [docs/runbook.md](docs/runbook.md) covers bringing it up from zero, previewing a
 branch, releasing to prod, rolling back by reverting a commit, working with the policies, tearing down and
@@ -132,11 +134,12 @@ same for a Rollout, the fixed versions passing, and the bad Deployment refused o
 
 ## CI
 
-Three jobs run on every pull request, each with its tools at the versions pinned in `versions.env`:
+Four jobs run on every pull request, each with its tools at the versions pinned in `versions.env`:
 
 | Job | Checks | Locally |
 |---|---|---|
-| validate | yamllint; versions pinned outside `versions.env` match it; the policies and Kyverno's webhooks skip the same system namespaces; kustomize build of the app of apps and the policies; kubeconform (strict, with schemas made from the pinned Argo Rollouts CRDs) on every overlay | `make lint` |
+| validate | yamllint; versions pinned outside `versions.env` match it; every app that reads this repo carries the label that points it at `REPO_URL`; the policies and Kyverno's webhooks skip the same system namespaces; kustomize build of the app of apps and the policies; kubeconform (strict, with schemas made from the pinned Argo Rollouts CRDs) on every overlay | `make lint` |
+| secrets | gitleaks over every commit (full-history checkout) and the working tree; fails on any key or token | `make secret-scan` |
 | policy | `kyverno test` and the namespace scope test; the deployed policy sets against the deployed workloads; Conftest unit tests and rules; Checkov on the rendered manifests | `make policy-check` |
 | terraform | `terraform fmt`, `init` with no backend and no credentials, `validate`, tflint with the AWS ruleset, Checkov | `make policy-check` |
 
@@ -162,3 +165,7 @@ What a production setup would do differently:
 - Kyverno runs one admission replica, and Argo Rollouts one controller.
 - Argo Rollouts 1.10 is tested upstream on Kubernetes 1.32 to 1.34. Here it runs on 1.37, where every demo passed;
   read its release notes before upgrading either.
+
+## License
+
+[MIT](LICENSE).

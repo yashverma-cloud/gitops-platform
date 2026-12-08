@@ -3,8 +3,7 @@
 ## What you need
 
 - Linux or WSL2 on x86_64, with Docker Engine running (`docker info` works without sudo).
-- make, curl, git, python3 (with venv) and ssh-keygen. The GitHub CLI (`gh`), signed in with admin rights on the
-  repo, for `make deploy-key`.
+- make, curl, git and python3 (with venv). No GitHub account or key: Argo CD reads the repo over anonymous HTTPS.
 - About 3 GB of free memory: the three nodes with Argo CD, Kyverno, Argo Rollouts and both apps in both
   environments used about 2.6 GiB (`docker stats`).
 - No sudo and no cloud account. `make tools` downloads every pinned tool into `./bin`, each binary checked against
@@ -16,22 +15,20 @@
 ```sh
 git clone https://github.com/yashverma-cloud/gitops-platform.git
 cd gitops-platform
-make deploy-key   # once per clone
 make up
 make sync-prod
 make status
 ```
 
-- `make deploy-key` creates an SSH key in `.secrets/` (git-ignored) and registers its public half on the repo as a
-  read-only deploy key: Argo CD can read this one repo and nothing else. Without `gh` it prints the public key to add
-  by hand under Settings > Deploy keys.
+- Argo CD reads the repo at `REPO_URL` in `versions.env` over anonymous HTTPS, so no repository credential exists
+  anywhere. To run your own changes, fork the repo and set `REPO_URL` to the fork's HTTPS URL; the fork must be
+  public.
 - `make up`:
   1. creates the kind cluster `gitops` (one control plane, two workers) from the node image pinned by digest;
   2. downloads the Argo CD install manifest for the pinned tag, checks its sha256, applies it server-side, waits
      until every Argo CD component is available, and adds a health check for Applications to `argocd-cm`
      (`bootstrap/argocd-cm.yaml`);
-  3. stores the deploy key as an Argo CD repository secret (in the cluster only);
-  4. applies `bootstrap/root-app.yaml`. Argo CD reads `apps/` from Git and creates the apps a wave at a time, each
+  3. applies `bootstrap/root-app.yaml`, pointed at `REPO_URL` and `REVISION`. Argo CD reads `apps/` from Git and creates the apps a wave at a time, each
      wave once the apps before it are Synced and Healthy: `kyverno` and `argo-rollouts`, then `kyverno-policies`,
      then `podinfo-dev`, `podinfo-prod`, `whoami-dev` and `whoami-prod`. So Kyverno's CRDs and the Rollout CRD exist
      before any policy, and the policies are ready before any workload. dev syncs on its own; prod stays OutOfSync
@@ -69,14 +66,15 @@ make up REVISION=my-branch
 
 The root app then reads `apps/` from the branch, from its first sync on a new cluster, and a Kustomize patch in the
 root app points every child app that reads this repo (label `gitops-platform/source=this-repo`: the policies and both
-apps in dev and prod) at the same branch. The `kyverno` and `argo-rollouts` apps read their Helm charts and keep their
+apps in dev and prod) at the same `REPO_URL` and branch. `make lint` fails if an app that reads this repo lacks the
+label. The `kyverno` and `argo-rollouts` apps read their Helm charts and keep their
 pinned versions. `make up` without `REVISION` switches everything back to `main`.
 
 ## Make a change
 
 1. Edit the manifests, for example the replica count in `workloads/podinfo/overlays/dev/kustomization.yaml`, and open
-   a pull request. CI runs the validate, policy and terraform jobs (see the README); `make lint` and
-   `make policy-check` run the same checks locally.
+   a pull request. CI runs the validate, secrets, policy and terraform jobs (see the README); `make lint`,
+   `make secret-scan` and `make policy-check` run the same checks locally.
 2. Merge. Argo CD checks Git every two to three minutes (two minutes plus up to one minute of jitter); no webhook can
    reach a laptop. To check now:
    `kubectl -n argocd annotate application podinfo-dev argocd.argoproj.io/refresh=normal --overwrite`.
@@ -175,7 +173,10 @@ checked in `kube-system`. It records the run in [policy-demo.md](policy-demo.md)
 
 ## Checks before review
 
-`make lint` and `make policy-check` run the three CI jobs locally (see the README). `make lint` downloads the pinned
+`make lint`, `make secret-scan` and `make policy-check` run the four CI jobs locally (see the README).
+`make secret-scan` runs the pinned gitleaks over every commit of every branch and tag in the clone, then over the
+working tree (tracked files and new files Git does not ignore), and fails on any key or token; findings print
+redacted. `make lint` downloads the pinned
 Argo Rollouts CRDs (checked against their sha256) into `./.cache` and makes kubeconform schemas from them.
 `make policy-check` downloads its tools on first use: the Kyverno CLI, Conftest, Checkov (into `./.venv`), Terraform
 and tflint, and Terraform's AWS provider and tflint's AWS ruleset into `./.cache`. The Terraform checks use no AWS
@@ -184,19 +185,15 @@ credentials: `init` skips the backend, and nothing is planned or applied.
 ## Tear down
 
 ```sh
-make down    # deletes the kind cluster: Argo CD, both environments and the repository secret
+make down    # deletes the kind cluster: Argo CD and both environments
 make clean   # also removes ./bin, ./.cache, ./.kube and ./.venv
 ```
-
-Both keep the deploy key, so the next `make up` works without `make deploy-key`. To remove it completely, delete it
-on GitHub (Settings > Deploy keys) and then delete `.secrets/`.
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
-| `make up` stops with "no deploy key" | Run `make deploy-key` first. |
-| An application stays `Unknown`; its conditions mention SSH or authentication (`kubectl -n argocd get application podinfo-dev -o jsonpath='{.status.conditions}'`) | The deploy key is missing on GitHub, or the repo URL differs from the one in the repository secret. Run `make deploy-key`; check `REPO` in `scripts/lib.sh` and `repoURL` in `bootstrap/` and `apps/`. |
+| An application stays `Unknown`; its conditions mention authentication or "repository not found" (`kubectl -n argocd get application podinfo-dev -o jsonpath='{.status.conditions}'`) | Argo CD reads `REPO_URL` (`versions.env`) without credentials, so the repo must be public and the URL right. Fix `REPO_URL`, then run `make up` again. |
 | A branch preview shows nothing new | The branch is not pushed, or Argo CD has not checked Git yet: push it, then refresh as above. |
 | Pods fail with "too many open files" | inotify limits too low for a multi-node kind cluster (a known kind issue): `sudo sysctl fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288`. |
 | Pods restart or stay Pending, `docker stats` near the memory limit | Not enough memory for the three nodes. Stop other containers or give the VM more memory. |

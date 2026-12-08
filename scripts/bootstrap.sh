@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Installs Argo CD from the pinned upstream manifest, gives it read-only access to this repo, and applies the root
-# Application. From then on Argo CD creates everything else from Git. Safe to run again.
+# Installs Argo CD from the pinned upstream manifest and applies the root Application. Argo CD reads the repo over
+# anonymous HTTPS (REPO_URL in versions.env), so no credential is stored anywhere. From then on Argo CD creates
+# everything else from Git. Safe to run again.
 source "$(dirname "$0")/lib.sh"
 
 manifest=".cache/argocd-install-${ARGOCD_VERSION}.yaml"
-key=".secrets/argocd-deploy-key"
-[[ -f "$key" ]] || die "no deploy key at $key: run 'make deploy-key' first"
 [[ "$REVISION" =~ ^[A-Za-z0-9._/-]+$ ]] || die "REVISION must be a branch, tag or commit, got '$REVISION'"
+[[ "$REPO_URL" =~ ^https://[A-Za-z0-9._/-]+$ ]] || die "REPO_URL in versions.env must be an https URL, got '$REPO_URL'"
 
 log "Argo CD ${ARGOCD_VERSION}: upstream install manifest, checked against its pinned sha256"
 if [[ ! -f "$manifest" ]]; then
@@ -29,28 +29,18 @@ kubectl -n argocd rollout status statefulset/argocd-application-controller --tim
 kubectl -n argocd patch configmap argocd-cm --type merge --patch-file bootstrap/argocd-cm.yaml >/dev/null
 echo "    Argo CD is running, with a health check for the apps the root app waits for"
 
-log "repo access: read-only deploy key for ${REPO}"
-kubectl -n argocd create secret generic repo-gitops-platform \
-  --from-literal=type=git --from-literal=url="$REPO_URL" --from-file=sshPrivateKey="$key" \
-  --dry-run=client -o yaml \
-  | kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml \
-  | kubectl apply -f - >/dev/null
-echo "    repository secret applied (the key itself stays out of Git)"
-
-log "root Application (app of apps), tracking ${REVISION}"
-if [[ "$REVISION" == "main" ]]; then
-  patch='{"spec":{"source":{"targetRevision":"main","kustomize":null}}}'
-else
-  # Preview a branch before it is merged: the root app reads apps/ from the branch, and a Kustomize patch points
-  # every child Application that reads this repo (label gitops-platform/source=this-repo) at the same branch. The
-  # kyverno app reads a Helm repository, so its chart version is left alone. `make up` without REVISION switches back
-  # to main.
-  patch=$(printf '{"spec":{"source":{"targetRevision":"%s","kustomize":{"patches":[{"target":{"kind":"Application","labelSelector":"gitops-platform/source=this-repo"},"patch":"- op: replace\\n  path: /spec/source/targetRevision\\n  value: %s"}]}}}}' \
-    "$REVISION" "$REVISION")
-fi
+log "root Application (app of apps): ${REPO_URL} at ${REVISION}"
+# The root app reads apps/ from REPO_URL at REVISION, and a Kustomize patch points every child Application that reads
+# this repo (label gitops-platform/source=this-repo) at the same URL and revision: a fork changes one line in
+# versions.env, and `make up REVISION=<branch>` previews a pushed branch. The Helm apps (kyverno, argo-rollouts) read
+# chart repositories and are left alone. `make up` without REVISION switches back to main.
+child_patch=$(printf -- '- op: replace\\n  path: /spec/source/repoURL\\n  value: %s\\n- op: replace\\n  path: /spec/source/targetRevision\\n  value: %s' \
+  "$REPO_URL" "$REVISION")
+patch=$(printf '{"spec":{"source":{"repoURL":"%s","targetRevision":"%s","kustomize":{"patches":[{"target":{"kind":"Application","labelSelector":"gitops-platform/source=this-repo"},"patch":"%s"}]}}}}' \
+  "$REPO_URL" "$REVISION" "$child_patch")
 # Created with the revision already set, so that even its first sync reads apps/ from that revision (created from
-# the file as it is, it first synced main's apps, before the patch). The same patch on the live app then removes a
-# branch preview's Kustomize patch when switching back to main, which kubectl apply alone would keep.
+# the file as it is, it first synced main's apps, before the patch). The same patch on the live app then replaces a
+# branch preview's Kustomize patch when switching back to main, which kubectl apply alone would merge.
 kubectl patch --local -f bootstrap/root-app.yaml --type merge -p "$patch" -o yaml | kubectl apply -f - >/dev/null
 kubectl -n argocd patch application root --type merge -p "$patch" >/dev/null
 

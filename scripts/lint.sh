@@ -20,6 +20,17 @@ pin terraform/examples/dev/.terraform.lock.hcl "^ +version += \"${AWS_PROVIDER_V
 pin terraform/.tflint.hcl "^ +version += \"${TFLINT_RULESET_AWS_VERSION//./\\.}\""
 echo "    ok"
 
+log "every Application that reads this repo is labelled, so bootstrap.sh points it at REPO_URL and REVISION"
+# An app without the label would keep reading the URL written in its file: a fork or a branch preview would miss it.
+kustomize build apps | .venv/bin/python -c '
+import sys, yaml
+bad = [a["metadata"]["name"] for a in yaml.safe_load_all(sys.stdin)
+       if a and "path" in a["spec"]["source"]
+       and (a["metadata"].get("labels") or {}).get("gitops-platform/source") != "this-repo"]
+sys.exit("not labelled gitops-platform/source=this-repo: " + ", ".join(bad) if bad else 0)'
+! grep -rnE 'repoURL: +(git@|ssh://)' apps bootstrap || die "Argo CD reads this repo over anonymous HTTPS: no SSH repoURL"
+echo "    ok"
+
 log "the policies and Kyverno's webhooks skip the same system namespaces"
 policy_list=$(system_namespaces policies/kyverno/base/kustomization.yaml)
 webhook_list=$(system_namespaces apps/kyverno.yaml)

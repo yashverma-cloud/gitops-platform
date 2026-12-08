@@ -43,7 +43,7 @@ get_pip_tool() {
 
 gh_release=https://github.com
 tools=("$@")
-(( ${#tools[@]} )) || tools=(kind kubectl kustomize kubeconform yamllint kyverno conftest checkov terraform tflint)
+(( ${#tools[@]} )) || tools=(kind kubectl kustomize kubeconform yamllint kyverno conftest checkov terraform tflint gitleaks)
 for tool in "${tools[@]}"; do
   case $tool in
     kind) get_tool kind "$KIND_VERSION" \
@@ -70,6 +70,9 @@ for tool in "${tools[@]}"; do
     tflint) get_tool tflint "$TFLINT_VERSION" \
       "$gh_release/terraform-linters/tflint/releases/download/$TFLINT_VERSION/tflint_linux_amd64.zip" \
       "$TFLINT_SHA256" tflint ;;
+    gitleaks) get_tool gitleaks "$GITLEAKS_VERSION" \
+      "$gh_release/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION#v}_linux_x64.tar.gz" \
+      "$GITLEAKS_SHA256" gitleaks ;;
     *) die "unknown tool: $tool" ;;
   esac
 done

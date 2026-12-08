@@ -6,8 +6,5 @@
 # Cluster access for the local kind cluster
 /.kube/
 
-# Argo CD's read-only deploy key (scripts/deploy-key.sh). Never commit it.
-/.secrets/
-
 # Terraform working directories (provider downloads); the lock files are committed
 .terraform/
