@@ -1,8 +1,7 @@
 # Publish checklist
 
-What to verify before this repository is made public. It is private, and nothing here makes it public: changing the
-visibility is the owner's decision. Stage 1 (this file's ticked boxes) is done in the repo; the boxes marked
-**stage 2** need the repo to be public and are done right after the switch.
+What was verified before and right after this repository was made public. Stage 1 was done while it was private;
+the boxes marked **stage 2** needed it to be public and were done right after the switch. Every box is ticked.
 
 ## Secrets and keys
 
@@ -36,8 +35,9 @@ visibility is the owner's decision. Stage 1 (this file's ticked boxes) is done i
 
 - [x] Argo CD reads the repo over anonymous HTTPS, with no key or token. A fork changes one line, `REPO_URL` in
   `versions.env`; `make up` points the root app and every app that reads this repo at it.
-- [ ] **stage 2** The README's quick start works from a fresh clone on a machine that never ran it. It cannot sync
-  while the repo is private: anonymous HTTPS needs it public.
+- [x] **stage 2** The README's quick start works from a fresh clone over anonymous HTTPS, with no credentials or
+  key on the machine: `make up` 407 s, `make sync-prod` 50 s, `make status` 17 s; every application Synced and
+  Healthy, all ten policies ready. `make down` 15 s.
 
 ## License
 
@@ -46,12 +46,13 @@ visibility is the owner's decision. Stage 1 (this file's ticked boxes) is done i
 
 ## GitHub settings
 
-- [ ] **stage 2** Protect `main`: pull requests only, with the validate, secrets, policy and terraform checks
-  required. On GitHub Free, branch protection is enforced on public repositories.
-- [ ] **stage 2** Turn on secret scanning and push protection (free for public repositories).
-- [ ] **stage 2** Actions: require approval before workflows run for first-time contributors. The workflow token is
-  already read-only (`permissions: contents: read`).
-- [ ] **stage 2** Deploy keys: remove Argo CD's old read-only key; nothing uses it now.
+- [x] **stage 2** Protect `main`: pull requests only, with the validate, secrets, policy and terraform checks
+  required (by their job names), for administrators too; no force pushes or deletions. On GitHub Free, branch
+  protection is enforced on public repositories.
+- [x] **stage 2** Turn on secret scanning and push protection (free for public repositories).
+- [x] **stage 2** Actions: require approval before workflows run for first-time contributors. The workflow token is
+  read-only, both by default and in the workflow (`permissions: contents: read`).
+- [x] **stage 2** Deploy keys: Argo CD's old read-only key is removed; the repository has none.
 
 ## History
 
